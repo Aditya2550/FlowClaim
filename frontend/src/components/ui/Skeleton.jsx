@@ -1,40 +1,67 @@
 export default function Skeleton({ className = "", variant = "rect" }) {
-  const baseClass = "skeleton rounded-xl animate-shimmer";
+  const shapeClass =
+    variant === "circle"
+      ? "rounded-full"
+      : variant === "text"
+        ? "rounded-md h-4"
+        : "rounded-lg";
 
-  if (variant === "circle") {
-    return <div className={`${baseClass} rounded-full ${className}`} />;
-  }
+  return (
+    <div
+      aria-hidden="true"
+      className={`skeleton animate-shimmer ${shapeClass} ${className}`.trim()}
+    />
+  );
+}
 
-  if (variant === "text") {
-    return <div className={`${baseClass} h-4 ${className}`} />;
-  }
-
-  return <div className={`${baseClass} ${className}`} />;
+export function SkeletonStatCard() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading metric"
+      className="rounded-xl p-5 border border-surface-200 bg-white shadow-card space-y-3"
+    >
+      <Skeleton className="h-3 w-24" variant="text" />
+      <Skeleton className="h-8 w-32" variant="rect" />
+      <Skeleton className="h-3 w-20" variant="text" />
+      <span className="sr-only">Loading</span>
+    </div>
+  );
 }
 
 export function SkeletonCard() {
   return (
-    <div className="ethereal-card space-y-4">
-      <Skeleton className="h-6 w-1/3" variant="text" />
+    <div
+      role="status"
+      aria-label="Loading card"
+      className="ethereal-card space-y-4"
+    >
+      <Skeleton className="h-5 w-1/3" variant="text" />
       <Skeleton className="h-4 w-2/3" variant="text" />
-      <Skeleton className="h-32 w-full" />
+      <Skeleton className="h-28 w-full" />
       <div className="flex gap-3">
-        <Skeleton className="h-10 w-24" />
-        <Skeleton className="h-10 w-24" />
+        <Skeleton className="h-9 w-24" />
+        <Skeleton className="h-9 w-24" />
       </div>
+      <span className="sr-only">Loading</span>
     </div>
   );
 }
 
 export function SkeletonRow() {
   return (
-    <div className="flex items-center gap-4 p-4">
-      <Skeleton className="w-10 h-10" variant="circle" />
+    <div
+      role="status"
+      aria-label="Loading row"
+      className="flex items-center gap-4 p-4"
+    >
+      <Skeleton className="w-9 h-9 shrink-0" variant="circle" />
       <div className="flex-1 space-y-2">
         <Skeleton className="h-4 w-1/3" variant="text" />
         <Skeleton className="h-3 w-1/2" variant="text" />
       </div>
-      <Skeleton className="h-8 w-20" />
+      <Skeleton className="h-7 w-20" />
+      <span className="sr-only">Loading</span>
     </div>
   );
 }

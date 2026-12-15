@@ -88,11 +88,12 @@ export default function NotificationBell() {
         onClick={() => setOpen(!open)}
         aria-label={`Notifications, ${unreadCount} unread`}
         aria-expanded={open}
-        className="relative p-2.5 rounded-xl hover:bg-surface-100 transition-colors"
+        aria-haspopup="menu"
+        className="relative p-2 rounded-xl hover:bg-surface-100 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-600"
       >
-        <Bell className="w-5 h-5 text-forest-700" />
+        <Bell className="w-[18px] h-[18px] text-forest-700" strokeWidth={1.75} aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-5 h-5 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-scale-in">
+          <span className="absolute top-0.5 right-0.5 min-w-4 h-4 px-1 bg-red-500 text-white text-[10px] font-bold tabular-nums rounded-full flex items-center justify-center leading-none">
             {badgeText}
           </span>
         )}
@@ -100,33 +101,34 @@ export default function NotificationBell() {
 
       {open && (
         <div
-          className="absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl overflow-hidden animate-slide-down z-50 shadow-xl border border-surface-100"
-          style={{ boxShadow: "0 8px 32px rgba(26, 77, 46, 0.12)" }}
+          role="menu"
+          aria-label="Notifications list"
+          className="absolute right-0 top-full mt-2 w-[min(22rem,calc(100vw-2rem))] bg-white rounded-2xl overflow-hidden animate-slide-down z-50 shadow-elevated border border-surface-200"
         >
-          <div className="px-5 py-4 flex items-center justify-between border-b border-surface-100">
-            <h4 className="font-manrope font-bold text-sm text-forest-900">
+          <div className="px-4 py-3 flex items-center justify-between border-b border-surface-200">
+            <h4 className="font-manrope font-semibold text-sm text-forest-900">
               Notifications
             </h4>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               {unreadCount > 0 && (
                 <button
                   type="button"
                   onClick={() => markAllRead()}
-                  className="text-xs text-forest-700 hover:text-forest-900 font-semibold transition-colors"
+                  className="text-xs text-forest-700 hover:text-forest-900 font-semibold transition-colors duration-150 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-600"
                 >
                   Mark all read
                 </button>
               )}
-              <span className="text-xs text-surface-400">
+              <span className="text-xs text-surface-400 tabular-nums">
                 {unreadCount} unread
               </span>
             </div>
           </div>
 
-          <div className="max-h-72 overflow-y-auto divide-y divide-surface-50">
+          <div className="max-h-80 overflow-y-auto divide-y divide-surface-200">
             {notifications.length === 0 && (
-              <p className="px-5 py-6 text-sm text-surface-400 text-center">
-                No notifications yet.
+              <p className="px-4 py-8 text-sm text-surface-400 text-center">
+                No notifications yet
               </p>
             )}
             {notifications.map((item) => {
@@ -135,41 +137,49 @@ export default function NotificationBell() {
               const isApproved = item.type === "expense_approved";
               const isRejected = item.type === "expense_rejected";
 
-              const iconStyle = isApproval
-                ? "bg-amber-50 text-amber-600"
+              const iconColor = isApproval
+                ? "text-amber-600"
                 : isApproved
-                  ? "bg-emerald-50 text-emerald-600"
+                  ? "text-emerald-600"
                   : isRejected
-                    ? "bg-rose-50 text-rose-600"
-                    : "bg-surface-100 text-surface-500";
+                    ? "text-rose-600"
+                    : "text-surface-500";
 
               return (
                 <button
                   type="button"
+                  role="menuitem"
                   key={item.id}
                   onClick={() => handleNotificationClick(item)}
-                  className={`w-full text-left px-5 py-3 flex items-start gap-3 cursor-pointer transition-colors hover:bg-surface-50 focus:outline-none focus:bg-surface-50 ${
-                    !item.is_read ? "bg-neon-50/20" : ""
+                  className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors duration-150 hover:bg-surface-100 focus-visible:outline-none focus-visible:bg-surface-200 ${
+                    !item.is_read ? "bg-neon-50/20" : "bg-white"
                   }`}
                 >
-                  <div className={`p-2 rounded-xl flex-shrink-0 ${iconStyle}`}>
-                    <Icon className="w-4 h-4" />
+                  <div className="w-5 pt-0.5 flex justify-center shrink-0">
+                    <Icon
+                      className={`w-4 h-4 ${iconColor}`}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-forest-900 leading-snug font-medium">
                       {item.title}
                     </p>
                     {item.body && (
-                      <p className="text-xs text-surface-500 mt-0.5 leading-snug">
+                      <p className="text-xs text-surface-500 mt-1 leading-snug">
                         {item.body}
                       </p>
                     )}
-                    <p className="text-xs text-surface-400 mt-1">
+                    <p className="text-xs text-surface-400 mt-1 tabular-nums">
                       {formatRelativeTime(item.created_at)}
                     </p>
                   </div>
                   {!item.is_read && (
-                    <div className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0 mt-2" />
+                    <span
+                      aria-label="Unread"
+                      className="w-2 h-2 rounded-full bg-emerald-500 shrink-0 mt-1.5"
+                    />
                   )}
                 </button>
               );
@@ -177,12 +187,12 @@ export default function NotificationBell() {
           </div>
 
           {hasMore && (
-            <div className="p-3 border-t border-surface-100 text-center bg-surface-50/50">
+            <div className="p-2.5 border-t border-surface-200 text-center bg-surface-100/50">
               <button
                 type="button"
                 onClick={() => loadMore()}
                 disabled={loadingMore}
-                className="text-xs font-semibold text-forest-700 hover:text-forest-900 transition-colors py-1 px-3 rounded-lg hover:bg-surface-100 disabled:opacity-50"
+                className="text-xs font-semibold text-forest-700 hover:text-forest-900 transition-colors duration-150 py-1 px-3 rounded-lg hover:bg-surface-200 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-600"
               >
                 {loadingMore ? "Loading..." : "Load more"}
               </button>

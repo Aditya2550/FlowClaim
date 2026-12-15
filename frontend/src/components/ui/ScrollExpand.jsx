@@ -20,8 +20,8 @@ export default function ScrollExpand({
   startRadius = 24,
   endRadius = 0,
   mediaZoom = 1.35,
-  scrollDistance = 1.2,
-  holdDistance = 0.35,
+  scrollDistance = 1.15,
+  holdDistance = 0.18,
   smoothing = 0.1,
   overlayScrim = 0.45,
   useWindowScroll = true,
@@ -36,6 +36,7 @@ export default function ScrollExpand({
   const stageRef = useRef(null);
   const frameRef = useRef(null);
   const mediaRef = useRef(null);
+  const chromeRef = useRef(null);
   const titleRef = useRef(null);
   const overlayRef = useRef(null);
   const scrimRef = useRef(null);
@@ -55,10 +56,10 @@ export default function ScrollExpand({
     overlayScrim,
     useWindowScroll,
     enabled,
-    mediaType
+    mediaType,
   };
 
-  const applyProgress = useCallback(p => {
+  const applyProgress = useCallback((p) => {
     lastProgressRef.current = p;
     const frame = frameRef.current;
     const media = mediaRef.current;
@@ -68,8 +69,8 @@ export default function ScrollExpand({
     const e = smoothstep(0, 1, p);
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
 
-    const startW = isMobile ? Math.max(c.startWidth, 88) : c.startWidth;
-    const startH = isMobile ? Math.max(c.startHeight, 56) : c.startHeight;
+    const startW = isMobile ? Math.max(c.startWidth, 90) : c.startWidth;
+    const startH = isMobile ? Math.max(c.startHeight, 60) : c.startHeight;
 
     const w = startW + (100 - startW) * e;
     const h = startH + (100 - startH) * e;
@@ -80,9 +81,16 @@ export default function ScrollExpand({
 
     media.style.transform = `scale(${c.mediaZoom + (1 - c.mediaZoom) * e})`;
 
-    if (c.mediaType === 'video' && media.duration && !isNaN(media.duration)) {
+    // Fade out browser window chrome as frame expands full-bleed so it never collides with sticky navbar
+    if (chromeRef.current) {
+      const chromeOut = smoothstep(0.45, 0.85, p);
+      chromeRef.current.style.opacity = `${1 - chromeOut}`;
+    }
+
+    // Only scrub video on desktop; mobile autoplays smoothly without scroll-jank
+    if (!isMobile && c.mediaType === 'video' && media.duration && !isNaN(media.duration)) {
       const targetTime = p * media.duration;
-      if (Math.abs(media.currentTime - targetTime) > 0.015) {
+      if (Math.abs(media.currentTime - targetTime) > 0.03) {
         media.currentTime = targetTime;
       }
     }
@@ -90,9 +98,9 @@ export default function ScrollExpand({
     if (scrimRef.current) scrimRef.current.style.opacity = `${c.overlayScrim * e}`;
 
     if (titleRef.current) {
-      const out = smoothstep(0.4, 0.88, p);
+      const out = smoothstep(0.35, 0.78, p);
       titleRef.current.style.opacity = `${1 - out}`;
-      titleRef.current.style.transform = `translate3d(0, ${-28 * out}px, 0) scale(${1 + 0.06 * out})`;
+      titleRef.current.style.transform = `translate3d(0, ${-24 * out}px, 0) scale(${1 + 0.05 * out})`;
     }
 
     if (hintRef.current) {
@@ -102,9 +110,10 @@ export default function ScrollExpand({
     }
 
     if (overlayRef.current) {
-      const inn = smoothstep(0.68, 1, p);
+      const inn = smoothstep(0.62, 0.96, p);
       overlayRef.current.style.opacity = `${inn}`;
-      overlayRef.current.style.transform = `translate3d(0, ${18 * (1 - inn)}px, 0)`;
+      overlayRef.current.style.transform = `translate3d(0, ${16 * (1 - inn)}px, 0)`;
+      overlayRef.current.style.pointerEvents = inn > 0.5 ? 'auto' : 'none';
     }
   }, []);
 
@@ -124,19 +133,34 @@ export default function ScrollExpand({
 
     const measure = () => {
       const c = propsRef.current;
+      const isMobile = window.innerWidth < 640;
       stageH = c.useWindowScroll ? window.innerHeight : root.clientHeight;
       if (stageH <= 0) return;
+
+      const effectiveScrollDist = isMobile ? Math.min(c.scrollDistance, 0.65) : c.scrollDistance;
+      const effectiveHoldDist = isMobile ? Math.min(c.holdDistance, 0.1) : c.holdDistance;
+
       stage.style.height = `${stageH}px`;
-      track.style.height = `${stageH * (1 + Math.max(0, c.scrollDistance) + Math.max(0, c.holdDistance))}px`;
+      track.style.height = `${stageH * (1 + Math.max(0, effectiveScrollDist) + Math.max(0, effectiveHoldDist))}px`;
 
       const w = root.clientWidth || stageH;
       stage.style.setProperty('--se-title-size', `${clamp(w * 0.075, 20, 84)}px`);
+
+      if (c.mediaType === 'video' && mediaRef.current) {
+        if (isMobile) {
+          mediaRef.current.play().catch(() => {});
+        } else {
+          mediaRef.current.pause();
+        }
+      }
     };
 
     const readProgress = () => {
       const c = propsRef.current;
-      if (!c.enabled) return 1;
-      const span = stageH * Math.max(0.01, c.scrollDistance);
+      if (!c.enabled || reduceMotion) return 1;
+      const isMobile = window.innerWidth < 640;
+      const effectiveScrollDist = isMobile ? Math.min(c.scrollDistance, 0.65) : c.scrollDistance;
+      const span = stageH * Math.max(0.01, effectiveScrollDist);
       if (c.useWindowScroll) {
         const top = track.getBoundingClientRect().top;
         return clamp(-top / span, 0, 1);
@@ -206,8 +230,10 @@ export default function ScrollExpand({
         src={src}
         poster={poster}
         muted
+        loop
         playsInline
-        preload="auto"
+        preload="metadata"
+        aria-label={alt}
         onLoadedMetadata={() => {
           if (mediaRef.current && mediaRef.current.duration) {
             applyProgress(lastProgressRef.current || 0);
@@ -220,6 +246,7 @@ export default function ScrollExpand({
         className="w-full h-full object-cover object-top sm:object-center origin-center select-none [will-change:transform]"
         src={src}
         alt={alt}
+        loading="lazy"
         draggable={false}
         onError={(e) => {
           if (!e.currentTarget.src.includes('ocr-receipt-scanner.png')) {
@@ -242,8 +269,11 @@ export default function ScrollExpand({
             ref={frameRef}
             className="absolute inset-0 [will-change:clip-path] shadow-2xl"
           >
-            {/* MAC BROWSER WINDOW CHROME HEADER */}
-            <div className="absolute top-0 inset-x-0 h-9 sm:h-10 px-3 sm:px-4 z-30 flex items-center justify-between pointer-events-none backdrop-blur-md border-b transition-colors bg-white/95 border-[#E2DAD0] text-forest-900">
+            {/* MAC BROWSER WINDOW CHROME HEADER (fades out before colliding with sticky nav) */}
+            <div
+              ref={chromeRef}
+              className="absolute top-0 inset-x-0 h-9 sm:h-10 px-3 sm:px-4 z-30 flex items-center justify-between pointer-events-none backdrop-blur-md border-b transition-colors bg-white/95 border-[#E2DAD0] text-forest-900"
+            >
               <div className="flex items-center gap-1.5 sm:gap-2">
                 <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#FF5F56] inline-block shadow-xs" />
                 <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#FFBD2E] inline-block shadow-xs" />
@@ -255,7 +285,7 @@ export default function ScrollExpand({
               <div className="w-6 sm:w-12" />
             </div>
 
-            <div className="absolute inset-0 top-9 sm:top-10 overflow-hidden flex items-center justify-center">
+            <div className="absolute inset-0 overflow-hidden flex items-center justify-center">
               {media}
             </div>
 
@@ -266,7 +296,7 @@ export default function ScrollExpand({
             {children ? (
               <div
                 ref={overlayRef}
-                className="absolute inset-0 flex flex-col items-center justify-center text-center p-[6%] opacity-0 [will-change:opacity,transform]"
+                className="absolute inset-0 flex flex-col items-center justify-center text-center p-[6%] pt-20 opacity-0 pointer-events-none [will-change:opacity,transform]"
               >
                 {children}
               </div>
@@ -289,7 +319,7 @@ export default function ScrollExpand({
               className="absolute inset-x-0 bottom-6 flex justify-center pointer-events-none z-20 [will-change:opacity,transform]"
             >
               <div className="px-3.5 py-1.5 rounded-full backdrop-blur-md border text-xs font-semibold tracking-wider flex items-center gap-1.5 shadow-sm bg-white/90 border-[#E2DAD0] text-forest-800">
-                <span>↓</span>
+                <span aria-hidden="true">↓</span>
                 <span>{scrollHint}</span>
               </div>
             </div>
