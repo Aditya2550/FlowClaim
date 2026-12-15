@@ -7,22 +7,22 @@ const STATUS_CONFIG = {
     icon: Clock,
   },
   PENDING_MANAGER: {
-    label: "Pending Manager",
+    label: "Pending manager",
     className: "badge-pending",
     icon: Clock,
   },
   IN_FINANCE: {
-    label: "In Finance",
+    label: "In finance",
     className: "badge-review",
     icon: Eye,
   },
   IN_REVIEW: {
-    label: "In Review",
+    label: "In review",
     className: "badge-review",
     icon: Eye,
   },
   CURRENT: {
-    label: "In Review",
+    label: "In review",
     className: "badge-review",
     icon: Eye,
   },
@@ -38,21 +38,25 @@ const STATUS_CONFIG = {
   },
 };
 
+const SIZE_CLASSES = {
+  xs: "px-2 py-0.5 text-xs gap-1",
+  sm: "px-2 py-1 text-xs gap-1.5",
+  md: "px-3 py-1 text-xs gap-1.5",
+};
+
 export default function StatusBadge({ status, size = "sm" }) {
   const config = STATUS_CONFIG[status] || STATUS_CONFIG.PENDING;
   const Icon = config.icon;
 
-  const sizeClasses = {
-    xs: "px-2 py-0.5 text-[10px]",
-    sm: "px-2.5 py-1 text-xs",
-    md: "px-3 py-1.5 text-sm",
-  };
-
   return (
     <span
-      className={`inline-flex items-center gap-1.5 font-semibold rounded-lg ${config.className} ${sizeClasses[size]} uppercase tracking-wide`}
+      className={`inline-flex items-center font-medium rounded-md whitespace-nowrap ${config.className} ${SIZE_CLASSES[size] || SIZE_CLASSES.sm}`}
     >
-      <Icon className={size === "xs" ? "w-3 h-3" : "w-3.5 h-3.5"} />
+      <Icon
+        className="w-3.5 h-3.5 shrink-0"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
       {config.label}
     </span>
   );
