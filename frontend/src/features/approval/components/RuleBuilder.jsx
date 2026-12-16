@@ -1,426 +1,610 @@
-import { useState, useEffect } from "react";
-import { Plus, X, ChevronUp, ChevronDown } from "lucide-react";
-import apiClient from "../../../services/apiClient.js";
-import { useNotifications } from "../../../context/NotificationContext.jsx";
+import { useEffect, useMemo, useState } from "react";
 import ApprovalStepper from "./ApprovalStepper.jsx";
 import Button from "../../../components/ui/Button.jsx";
+import { SkeletonCard } from "../../../components/ui/Skeleton.jsx";
+import { getApprovalRules, saveApprovalRules } from "../../../api/approvalService.js";
+import { useAuthContext } from "../../../context/AuthContext.jsx";
+import { useNotifications } from "../../../context/NotificationContext.jsx";
+import {
+  ArrowDown,
+  ArrowUp,
+  GitBranch,
+  ListOrdered,
+  Percent,
+  Plus,
+  X,
+} from "lucide-react";
 
-const WORKFLOW_PREVIEW = [
-  { step: 1, role: "Manager", name: "Direct supervisor", status: "APPROVED" },
-  { step: 2, role: "Finance", name: "Finance review", status: "CURRENT" },
-  { step: 3, role: "CFO", name: "Final approval", status: "PENDING" },
+const ROLE_OPTIONS = ["manager", "finance", "director", "cfo", "admin"];
+
+const RULE_TYPES = [
+  {
+    type: "sequential",
+    label: "Sequential",
+    icon: ListOrdered,
+    desc: "Each role approves in order, one after another",
+  },
+  {
+    type: "percentage",
+    label: "Percentage",
+    icon: Percent,
+    desc: "All users of one role vote; a % threshold decides",
+  },
+  {
+    type: "hybrid",
+    label: "Hybrid",
+    icon: GitBranch,
+    desc: "High-value expenses escalate to an override approver",
+  },
 ];
 
-const APPROVER_ROLES = ["manager", "finance", "director", "cfo", "admin"];
-
-const MODES = [
-  { key: "sequential", label: "Sequential" },
-  { key: "percentage", label: "Percentage" },
-  { key: "hybrid", label: "Hybrid" },
-];
-
-function moveRole(list, setList, index, direction) {
-  const targetIndex = index + direction;
-  if (targetIndex < 0 || targetIndex >= list.length) return;
-  const updated = [...list];
-  const [removed] = updated.splice(index, 1);
-  updated.splice(targetIndex, 0, removed);
-  setList(updated);
-}
-
-function removeRole(list, setList, index) {
-  if (list.length <= 1) return;
-  setList(list.filter((_, i) => i !== index));
-}
-
-function addRole(list, setList, role) {
-  if (!role) return;
-  setList([...list, role]);
+function moveItem(list, index, direction) {
+  const target = index + direction;
+  if (target < 0 || target >= list.length) return list;
+  const next = [...list];
+  const [moved] = next.splice(index, 1);
+  next.splice(target, 0, moved);
+  return next;
 }
 
 export default function RuleBuilder() {
-  const [mode, setMode] = useState("sequential");
+  const { user } = useAuthContext();
+  const { push } = useNotifications();
 
-  // sequential state (default: ["manager", "finance"])
-  const [sequentialRoles, setSequentialRoles] = useState(["manager", "finance"]);
-  const [selectedSeqRole, setSelectedSeqRole] = useState("manager");
+  const companyCurrency =
+    user?.company?.currency || user?.base_currency || user?.currency || "INR";
 
-  // percentage state (default: approverRole "manager", threshold 60)
-  const [pctRole, setPctRole] = useState("manager");
-  const [pctThreshold, setPctThreshold] = useState(60);
-
-  // hybrid state (default: overrideRole "director", overrideThreshold 10000, defaultFlow ["manager", "finance"])
-  const [overrideRole, setOverrideRole] = useState("director");
-  const [overrideThreshold, setOverrideThreshold] = useState(10000);
-  const [defaultFlow, setDefaultFlow] = useState(["manager", "finance"]);
-  const [selectedHybridRole, setSelectedHybridRole] = useState("manager");
-
-  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saveLoading, setSaveLoading] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const [saveError, setSaveError] = useState("");
 
-  const { push } = useNotifications();
+  const [ruleType, setRuleType] = useState("sequential");
+
+  // sequential
+  const [sequentialRoles, setSequentialRoles] = useState(["manager", "finance"]);
+  const [roleToAdd, setRoleToAdd] = useState(ROLE_OPTIONS[0]);
+
+  // percentage
+  const [pctRole, setPctRole] = useState("manager");
+  const [pctThreshold, setPctThreshold] = useState(60);
+
+  // hybrid
+  const [overrideRole, setOverrideRole] = useState("director");
+  const [overrideThreshold, setOverrideThreshold] = useState(10000);
+  const [defaultFlow, setDefaultFlow] = useState(["manager", "finance"]);
+  const [hybridRoleToAdd, setHybridRoleToAdd] = useState(ROLE_OPTIONS[0]);
 
   useEffect(() => {
     let active = true;
-    apiClient
-      .get("/approval-rules")
-      .then((res) => {
-        if (!active || !res?.data) return;
-        const rule = res.data;
-        const ruleType = String(rule.type || "").toLowerCase();
-        const cfg = rule.config || {};
+    setLoading(true);
+    setLoadError("");
 
-        if (ruleType === "sequential") {
-          setMode("sequential");
-          const roles = Array.isArray(cfg.roles)
-            ? cfg.roles
-            : Array.isArray(cfg.sequence)
-              ? cfg.sequence
-              : ["manager", "finance"];
-          setSequentialRoles(roles);
-        } else if (ruleType === "percentage") {
-          setMode("percentage");
-          if (cfg.approverRole) setPctRole(cfg.approverRole);
-          if (cfg.threshold !== undefined) setPctThreshold(Number(cfg.threshold));
-        } else if (ruleType === "hybrid") {
-          setMode("hybrid");
-          if (cfg.overrideRole) setOverrideRole(cfg.overrideRole);
-          if (cfg.overrideThreshold !== undefined)
-            setOverrideThreshold(Number(cfg.overrideThreshold));
-          if (Array.isArray(cfg.defaultFlow) && cfg.defaultFlow.length > 0) {
-            setDefaultFlow(cfg.defaultFlow);
-          }
+    getApprovalRules()
+      .then((rule) => {
+        if (!active || !rule) return;
+        setRuleType(rule.type || "sequential");
+        const cfg = rule.config || {};
+        if (rule.type === "sequential") {
+          setSequentialRoles(cfg.roles || cfg.sequence || ["manager", "finance"]);
+        } else if (rule.type === "percentage") {
+          setPctRole(cfg.approverRole || "manager");
+          setPctThreshold(cfg.threshold ?? 60);
+        } else if (rule.type === "hybrid") {
+          setOverrideRole(cfg.overrideRole || "director");
+          setOverrideThreshold(cfg.overrideThreshold ?? 10000);
+          setDefaultFlow(cfg.defaultFlow || ["manager", "finance"]);
         }
       })
       .catch((err) => {
-        if (err.response?.status !== 404) {
-          console.error("Failed to load current approval rule:", err);
+        if (!active) return;
+        // 404 simply means no rule saved yet; surface real network/server errors
+        if (err?.response?.status && err.response.status !== 404) {
+          setLoadError(
+            err?.response?.data?.error ||
+              err?.response?.data?.message ||
+              "Could not load existing rule. Showing defaults.",
+          );
         }
-      });
+      })
+      .finally(() => active && setLoading(false));
 
     return () => {
       active = false;
     };
   }, []);
 
-  async function save() {
-    setSaving(true);
-    setSaveMessage("");
-    setSaveError("");
+  function addSequentialRole() {
+    if (!sequentialRoles.includes(roleToAdd)) {
+      setSequentialRoles((prev) => [...prev, roleToAdd]);
+    }
+  }
+  function removeSequentialRole(role) {
+    setSequentialRoles((prev) => prev.filter((r) => r !== role));
+  }
 
-    let payloadConfig = {};
-    if (mode === "sequential") {
-      if (sequentialRoles.length === 0) {
-        setSaveError("At least one approver role is required");
-        setSaving(false);
-        return;
-      }
-      payloadConfig = { roles: sequentialRoles };
-    } else if (mode === "percentage") {
-      payloadConfig = {
-        approverRole: pctRole,
-        threshold: Number(pctThreshold),
+  function addHybridFlowRole() {
+    if (!defaultFlow.includes(hybridRoleToAdd)) {
+      setDefaultFlow((prev) => [...prev, hybridRoleToAdd]);
+    }
+  }
+  function removeHybridFlowRole(role) {
+    setDefaultFlow((prev) => prev.filter((r) => r !== role));
+  }
+
+  const payload = useMemo(() => {
+    if (ruleType === "sequential") {
+      return { type: "sequential", config: { roles: sequentialRoles } };
+    }
+    if (ruleType === "percentage") {
+      return {
+        type: "percentage",
+        config: { approverRole: pctRole, threshold: Number(pctThreshold) },
       };
-    } else if (mode === "hybrid") {
-      if (defaultFlow.length === 0) {
-        setSaveError("At least one default flow role is required");
-        setSaving(false);
-        return;
-      }
-      payloadConfig = {
+    }
+    return {
+      type: "hybrid",
+      config: {
         overrideRole,
         overrideThreshold: Number(overrideThreshold),
         defaultFlow,
-      };
-    }
+      },
+    };
+  }, [
+    ruleType,
+    sequentialRoles,
+    pctRole,
+    pctThreshold,
+    overrideRole,
+    overrideThreshold,
+    defaultFlow,
+  ]);
 
+  const previewSteps = useMemo(() => {
+    if (ruleType === "sequential") {
+      return sequentialRoles.map((role, i) => ({
+        step: i + 1,
+        role: role.charAt(0).toUpperCase() + role.slice(1),
+        status: "PENDING",
+      }));
+    }
+    if (ruleType === "hybrid") {
+      return defaultFlow.map((role, i) => ({
+        step: i + 1,
+        role: role.charAt(0).toUpperCase() + role.slice(1),
+        status: "PENDING",
+      }));
+    }
+    return [];
+  }, [ruleType, sequentialRoles, defaultFlow]);
+
+  async function handleSave() {
+    setSaveLoading(true);
+    setSaveMessage("");
+    setSaveError("");
     try {
-      await apiClient.put("/approval-rules", {
-        type: mode,
-        config: payloadConfig,
-      });
-      setSaveMessage("Approval rule saved successfully.");
-      push?.({
-        type: "rule_success",
-        title: "Approval rule saved successfully",
+      if (ruleType === "sequential" && sequentialRoles.length === 0) {
+        throw new Error("Add at least one approver role to the sequential chain");
+      }
+      if (
+        ruleType === "percentage" &&
+        (Number(pctThreshold) < 1 || Number(pctThreshold) > 100)
+      ) {
+        throw new Error("Approval threshold must be between 1% and 100%");
+      }
+      if (ruleType === "hybrid") {
+        if (defaultFlow.length === 0) {
+          throw new Error("Add at least one role to the default approval flow");
+        }
+        if (!Number(overrideThreshold) || Number(overrideThreshold) <= 0) {
+          throw new Error("Override threshold must be greater than zero");
+        }
+      }
+
+      await saveApprovalRules(payload);
+      setSaveMessage("Approval rule saved");
+      push({
+        type: "expense_success",
+        title: `Approval rule updated (${ruleType})`,
       });
     } catch (err) {
-      const msg = err.response?.data?.message || "Failed to save rule";
-      setSaveError(msg);
-      push?.({
-        type: "error",
-        title: msg,
-      });
+      setSaveError(
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
+          err.message ||
+          "Failed to save rule",
+      );
     } finally {
-      setSaving(false);
+      setSaveLoading(false);
     }
   }
 
-  return (
-    <div className="ethereal-card">
-      <h3 className="font-manrope font-bold text-lg text-forest-900 mb-1">
-        Visual Rule Canvas
-      </h3>
-      <p className="text-xs text-surface-500 mb-5">
-        Configure approval routing logic
-      </p>
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <SkeletonCard />
+        <SkeletonCard />
+      </div>
+    );
+  }
 
-      {/* Mode Selector */}
-      <div className="flex gap-2 mb-5">
-        {MODES.map((m) => (
-          <button
-            key={m.key}
-            type="button"
-            onClick={() => setMode(m.key)}
-            className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              mode === m.key
-                ? "bg-forest-500 text-white"
-                : "bg-surface-50 text-surface-500 hover:bg-surface-100"
-            }`}
-          >
-            {m.label}
-          </button>
-        ))}
+  return (
+    <div className="space-y-8 animate-fade-in">
+      <div>
+        <p className="text-xs font-medium text-surface-500 mb-1">
+          Workflow Builder / Approval Rules
+        </p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="font-manrope font-bold text-2xl sm:text-3xl text-forest-900">
+            Approval Logic
+          </h1>
+          <Button loading={saveLoading} onClick={handleSave}>
+            Save Rule
+          </Button>
+        </div>
+        {loadError && (
+          <p role="alert" className="text-sm text-amber-700 mt-2">
+            {loadError}
+          </p>
+        )}
+        {saveMessage && (
+          <p role="status" className="text-sm text-emerald-700 mt-2 font-medium">
+            {saveMessage}
+          </p>
+        )}
+        {saveError && (
+          <p role="alert" className="text-sm text-red-600 mt-2 font-medium">
+            {saveError}
+          </p>
+        )}
       </div>
 
-      {/* Sequential Mode Inputs */}
-      {mode === "sequential" && (
-        <div className="mb-5">
-          <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
-            Approval Chain (Ordered)
-          </label>
-          <div className="space-y-2 mb-3">
-            {sequentialRoles.map((role, idx) => (
-              <div
-                key={`${role}-${idx}`}
-                className="flex items-center justify-between bg-surface-50 border border-surface-200 rounded-xl px-3 py-2 text-sm"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-forest-500 text-white text-xs font-bold flex items-center justify-center">
-                    {idx + 1}
-                  </span>
-                  <span className="font-medium text-forest-900 capitalize">{role}</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => moveRole(sequentialRoles, setSequentialRoles, idx, -1)}
-                    className="p-1 text-surface-500 hover:text-forest-900 disabled:opacity-30 disabled:cursor-not-allowed"
-                    title="Move Up"
-                  >
-                    <ChevronUp className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === sequentialRoles.length - 1}
-                    onClick={() => moveRole(sequentialRoles, setSequentialRoles, idx, 1)}
-                    className="p-1 text-surface-500 hover:text-forest-900 disabled:opacity-30 disabled:cursor-not-allowed"
-                    title="Move Down"
-                  >
-                    <ChevronDown className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={sequentialRoles.length <= 1}
-                    onClick={() => removeRole(sequentialRoles, setSequentialRoles, idx)}
-                    className="p-1 text-surface-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed ml-1"
-                    title="Remove"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="flex gap-2">
-            <select
-              value={selectedSeqRole}
-              onChange={(e) => setSelectedSeqRole(e.target.value)}
-              className="flex-1 bg-surface-50 border border-surface-200 rounded-xl px-3 py-2 text-sm capitalize outline-none"
-            >
-              {APPROVER_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+        {/* Left column */}
+        <div className="space-y-6">
+          {/* Rule type picker */}
+          <div className="bg-white rounded-2xl p-6 border border-surface-200 shadow-card">
+            <h2 className="font-manrope font-bold text-lg text-forest-900 mb-1">
+              Approval Rule Type
+            </h2>
+            <p className="text-sm text-surface-500 mb-5">
+              Choose how expenses are routed for approval
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {RULE_TYPES.map(({ type, label, icon: Icon, desc }) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setRuleType(type)}
+                  aria-pressed={ruleType === type}
+                  className={`text-left p-5 rounded-xl border-2 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-600 ${
+                    ruleType === type
+                      ? "border-forest-600 bg-forest-50/70"
+                      : "border-surface-200 hover:border-forest-300 hover:bg-surface-100/50"
+                  }`}
+                >
+                  <Icon
+                    className={`w-5 h-5 mb-3 ${
+                      ruleType === type ? "text-forest-700" : "text-surface-500"
+                    }`}
+                  />
+                  <p className="font-manrope font-semibold text-sm text-forest-900">
+                    {label}
+                  </p>
+                  <p className="text-xs text-surface-500 mt-1">{desc}</p>
+                </button>
               ))}
-            </select>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => addRole(sequentialRoles, setSequentialRoles, selectedSeqRole)}
-            >
-              <Plus className="w-4 h-4 mr-1 inline" /> Add Role
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Percentage Mode Inputs */}
-      {mode === "percentage" && (
-        <div className="mb-5">
-          <div className="mb-4">
-            <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
-              Approver Role
-            </label>
-            <select
-              value={pctRole}
-              onChange={(e) => setPctRole(e.target.value)}
-              className="w-full bg-surface-50 border border-surface-200 rounded-xl px-4 py-2.5 text-sm capitalize outline-none"
-            >
-              {APPROVER_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-xs text-surface-500 font-medium">Approval Threshold</span>
-              <span className="font-manrope font-bold text-lg text-forest-900">{pctThreshold}%</span>
             </div>
-            <div className="relative">
-              <div className="w-full h-2 bg-surface-200 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-forest-500 to-neon rounded-full transition-all"
-                  style={{ width: `${pctThreshold}%` }}
+          </div>
+
+          {/* Sequential config */}
+          {ruleType === "sequential" && (
+            <div className="bg-white rounded-2xl p-6 border border-surface-200 shadow-card">
+              <h2 className="font-manrope font-bold text-lg text-forest-900 mb-1">
+                Approval Chain
+              </h2>
+              <p className="text-sm text-surface-500 mb-5">
+                Roles approve in this exact order — reorder steps with the arrows
+              </p>
+
+              <div className="space-y-2 mb-5">
+                {sequentialRoles.map((role, i) => (
+                  <div
+                    key={role}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-surface-100 border border-surface-200"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-6 h-6 rounded-full bg-forest-700 text-white text-xs font-semibold flex items-center justify-center tabular-nums">
+                        {i + 1}
+                      </span>
+                      <span className="text-sm font-medium text-forest-900 capitalize">
+                        {role}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={i === 0}
+                        onClick={() =>
+                          setSequentialRoles((prev) => moveItem(prev, i, -1))
+                        }
+                        aria-label={`Move ${role} up`}
+                        className="p-1.5 rounded-lg text-surface-500 hover:text-forest-900 hover:bg-white disabled:opacity-30 transition-colors"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={i === sequentialRoles.length - 1}
+                        onClick={() =>
+                          setSequentialRoles((prev) => moveItem(prev, i, 1))
+                        }
+                        aria-label={`Move ${role} down`}
+                        className="p-1.5 rounded-lg text-surface-500 hover:text-forest-900 hover:bg-white disabled:opacity-30 transition-colors"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeSequentialRole(role)}
+                        aria-label={`Remove ${role}`}
+                        className="p-1.5 rounded-lg text-surface-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {sequentialRoles.length === 0 && (
+                  <p className="text-sm text-surface-400">No roles added yet</p>
+                )}
+              </div>
+
+              <div className="flex gap-2">
+                <select
+                  aria-label="Select role to add to sequential chain"
+                  value={roleToAdd}
+                  onChange={(e) => setRoleToAdd(e.target.value)}
+                  className="bg-surface-100 border border-surface-200 rounded-xl px-4 py-2 text-sm text-forest-900 capitalize focus:outline-none focus:ring-2 focus:ring-forest-600"
+                >
+                  {ROLE_OPTIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="secondary" size="sm" onClick={addSequentialRole}>
+                  <Plus className="w-4 h-4" /> Add role
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Percentage config */}
+          {ruleType === "percentage" && (
+            <div className="bg-white rounded-2xl p-6 border border-surface-200 shadow-card space-y-5">
+              <div>
+                <h2 className="font-manrope font-bold text-lg text-forest-900 mb-1">
+                  Voting Rule
+                </h2>
+                <p className="text-sm text-surface-500">
+                  All active users with the chosen role vote; reaching the threshold approves the claim
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="pct-approver-role"
+                  className="block text-xs font-medium text-forest-700 mb-2"
+                >
+                  Approver role
+                </label>
+                <select
+                  id="pct-approver-role"
+                  value={pctRole}
+                  onChange={(e) => setPctRole(e.target.value)}
+                  className="w-full sm:w-64 bg-surface-100 border border-surface-200 rounded-xl px-4 py-2.5 text-sm text-forest-900 capitalize focus:outline-none focus:ring-2 focus:ring-forest-600"
+                >
+                  {ROLE_OPTIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label
+                    htmlFor="pct-threshold-slider"
+                    className="text-xs font-medium text-forest-700"
+                  >
+                    Approval threshold
+                  </label>
+                  <span className="font-manrope font-bold text-2xl text-forest-900 tabular-nums">
+                    {pctThreshold}%
+                  </span>
+                </div>
+                <input
+                  id="pct-threshold-slider"
+                  type="range"
+                  min={1}
+                  max={100}
+                  value={pctThreshold}
+                  onChange={(e) => setPctThreshold(Number(e.target.value))}
+                  className="w-full accent-forest-600 cursor-pointer"
                 />
               </div>
-              <input
-                type="range"
-                min="1"
-                max="100"
-                value={pctThreshold}
-                onChange={(e) => setPctThreshold(Number(e.target.value))}
-                className="absolute inset-0 w-full opacity-0 cursor-pointer"
-              />
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* Hybrid Mode Inputs */}
-      {mode === "hybrid" && (
-        <div className="mb-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-            <div>
-              <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
-                Override Role
-              </label>
-              <select
-                value={overrideRole}
-                onChange={(e) => setOverrideRole(e.target.value)}
-                className="w-full bg-surface-50 border border-surface-200 rounded-xl px-3 py-2 text-sm capitalize outline-none"
-              >
-                {APPROVER_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-1.5">
-                Override Threshold
-              </label>
-              <input
-                type="number"
-                min="1"
-                value={overrideThreshold}
-                onChange={(e) => setOverrideThreshold(Number(e.target.value))}
-                className="w-full bg-surface-50 border border-surface-200 rounded-xl px-3 py-2 text-sm outline-none"
-              />
-            </div>
-          </div>
+          {/* Hybrid config */}
+          {ruleType === "hybrid" && (
+            <div className="bg-white rounded-2xl p-6 border border-surface-200 shadow-card space-y-5">
+              <div>
+                <h2 className="font-manrope font-bold text-lg text-forest-900 mb-1">
+                  Hybrid Escalation Rule
+                </h2>
+                <p className="text-sm text-surface-500">
+                  Claims above the threshold route directly to the override role; smaller claims follow the default flow
+                </p>
+              </div>
 
-          <div>
-            <label className="text-xs font-bold uppercase tracking-wider text-surface-500 block mb-2">
-              Default Flow (Ordered)
-            </label>
-            <div className="space-y-2 mb-3">
-              {defaultFlow.map((role, idx) => (
-                <div
-                  key={`${role}-${idx}`}
-                  className="flex items-center justify-between bg-surface-50 border border-surface-200 rounded-xl px-3 py-2 text-sm"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-forest-500 text-white text-xs font-bold flex items-center justify-center">
-                      {idx + 1}
-                    </span>
-                    <span className="font-medium text-forest-900 capitalize">{role}</span>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveRole(defaultFlow, setDefaultFlow, idx, -1)}
-                      className="p-1 text-surface-500 hover:text-forest-900 disabled:opacity-30 disabled:cursor-not-allowed"
-                      title="Move Up"
-                    >
-                      <ChevronUp className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === defaultFlow.length - 1}
-                      onClick={() => moveRole(defaultFlow, setDefaultFlow, idx, 1)}
-                      className="p-1 text-surface-500 hover:text-forest-900 disabled:opacity-30 disabled:cursor-not-allowed"
-                      title="Move Down"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={defaultFlow.length <= 1}
-                      onClick={() => removeRole(defaultFlow, setDefaultFlow, idx)}
-                      className="p-1 text-surface-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed ml-1"
-                      title="Remove"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="hybrid-override-role"
+                    className="block text-xs font-medium text-forest-700 mb-2"
+                  >
+                    Override role
+                  </label>
+                  <select
+                    id="hybrid-override-role"
+                    value={overrideRole}
+                    onChange={(e) => setOverrideRole(e.target.value)}
+                    className="w-full bg-surface-100 border border-surface-200 rounded-xl px-4 py-2.5 text-sm text-forest-900 capitalize focus:outline-none focus:ring-2 focus:ring-forest-600"
+                  >
+                    {ROLE_OPTIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              ))}
+
+                <div>
+                  <label
+                    htmlFor="hybrid-threshold-amount"
+                    className="block text-xs font-medium text-forest-700 mb-2"
+                  >
+                    Override threshold ({companyCurrency})
+                  </label>
+                  <input
+                    id="hybrid-threshold-amount"
+                    type="number"
+                    min={1}
+                    value={overrideThreshold}
+                    onChange={(e) => setOverrideThreshold(Number(e.target.value))}
+                    className="w-full bg-surface-100 border border-surface-200 rounded-xl px-4 py-2.5 text-sm text-forest-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-forest-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-medium text-forest-700 mb-2">
+                  Default approval flow (claims below threshold)
+                </p>
+                <div className="space-y-2 mb-4">
+                  {defaultFlow.map((role, i) => (
+                    <div
+                      key={role}
+                      className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-surface-100 border border-surface-200"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="w-6 h-6 rounded-full bg-forest-700 text-white text-xs font-semibold flex items-center justify-center tabular-nums">
+                          {i + 1}
+                        </span>
+                        <span className="text-sm font-medium text-forest-900 capitalize">
+                          {role}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={i === 0}
+                          onClick={() =>
+                            setDefaultFlow((prev) => moveItem(prev, i, -1))
+                          }
+                          aria-label={`Move ${role} up`}
+                          className="p-1.5 rounded-lg text-surface-500 hover:text-forest-900 hover:bg-white disabled:opacity-30 transition-colors"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={i === defaultFlow.length - 1}
+                          onClick={() =>
+                            setDefaultFlow((prev) => moveItem(prev, i, 1))
+                          }
+                          aria-label={`Move ${role} down`}
+                          className="p-1.5 rounded-lg text-surface-500 hover:text-forest-900 hover:bg-white disabled:opacity-30 transition-colors"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeHybridFlowRole(role)}
+                          aria-label={`Remove ${role}`}
+                          className="p-1.5 rounded-lg text-surface-500 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {defaultFlow.length === 0 && (
+                    <p className="text-sm text-surface-400">No roles added yet</p>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  <select
+                    aria-label="Select role to add to default hybrid flow"
+                    value={hybridRoleToAdd}
+                    onChange={(e) => setHybridRoleToAdd(e.target.value)}
+                    className="bg-surface-100 border border-surface-200 rounded-xl px-4 py-2 text-sm text-forest-900 capitalize focus:outline-none focus:ring-2 focus:ring-forest-600"
+                  >
+                    {ROLE_OPTIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <Button variant="secondary" size="sm" onClick={addHybridFlowRole}>
+                    <Plus className="w-4 h-4" /> Add role
+                  </Button>
+                </div>
+              </div>
             </div>
-            <div className="flex gap-2">
-              <select
-                value={selectedHybridRole}
-                onChange={(e) => setSelectedHybridRole(e.target.value)}
-                className="flex-1 bg-surface-50 border border-surface-200 rounded-xl px-3 py-2 text-sm capitalize outline-none"
-              >
-                {APPROVER_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => addRole(defaultFlow, setDefaultFlow, selectedHybridRole)}
-              >
-                <Plus className="w-4 h-4 mr-1 inline" /> Add Role
-              </Button>
-            </div>
+          )}
+        </div>
+
+        {/* Right column: Live Preview */}
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl p-6 border border-surface-200 shadow-card sticky top-20">
+            <h3 className="font-manrope font-bold text-sm text-forest-900 mb-4">
+              Live Workflow Preview
+            </h3>
+
+            {ruleType === "percentage" ? (
+              <div className="rounded-xl bg-surface-100 p-4 text-sm text-forest-900 space-y-1.5">
+                <p className="font-semibold capitalize">{pctRole} voting pool</p>
+                <p className="text-xs text-surface-500 tabular-nums">
+                  Claim is approved once at least{" "}
+                  <strong className="text-forest-900">{pctThreshold}%</strong> of{" "}
+                  <span className="capitalize">{pctRole}</span> approvers approve.
+                </p>
+              </div>
+            ) : (
+              <>
+                {ruleType === "hybrid" && (
+                  <div className="mb-4 p-3 rounded-xl bg-forest-50 border border-forest-100 text-xs text-forest-800 tabular-nums">
+                    Claims &ge;{" "}
+                    <strong>
+                      {companyCurrency}{" "}
+                      {Number(overrideThreshold || 0).toLocaleString("en-US")}
+                    </strong>{" "}
+                    escalate directly to{" "}
+                    <strong className="capitalize">{overrideRole}</strong>.
+                  </div>
+                )}
+                <ApprovalStepper steps={previewSteps} variant="full" />
+              </>
+            )}
           </div>
         </div>
-      )}
-
-      {/* Status Messages */}
-      {saveMessage && (
-        <p className="text-sm font-medium text-emerald-600 mb-3">{saveMessage}</p>
-      )}
-      {saveError && (
-        <p className="text-sm font-medium text-red-600 mb-3">{saveError}</p>
-      )}
-
-      <Button onClick={save} loading={saving}>
-        Save Rule
-      </Button>
+      </div>
     </div>
   );
 }

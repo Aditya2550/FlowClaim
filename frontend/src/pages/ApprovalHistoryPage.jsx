@@ -12,8 +12,11 @@ import {
   History,
   FileCheck2,
   Clock,
-  Sparkles,
+  Download,
+  Eye,
 } from "lucide-react";
+import ReceiptPreviewModal from "../components/ui/ReceiptPreviewModal.jsx";
+import { exportExpensesToCsv } from "../utils/csvExport.js";
 
 function formatDate(value) {
   if (!value) return "-";
@@ -67,7 +70,11 @@ export default function ApprovalHistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [receiptPreview, setReceiptPreview] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [detailCache, setDetailCache] = useState({});
   const [detailLoading, setDetailLoading] = useState(false);
@@ -185,6 +192,16 @@ export default function ApprovalHistoryPage() {
         statusFilter === "all" ||
         String(item.status || "").toLowerCase() === statusFilter;
 
+      const categoryMatch =
+        categoryFilter === "all" || item.category === categoryFilter;
+
+      let dateMatch = true;
+      if ((dateFrom || dateTo) && item.submitted_at) {
+        const expDate = new Date(item.submitted_at).toISOString().split("T")[0];
+        if (dateFrom && expDate < dateFrom) dateMatch = false;
+        if (dateTo && expDate > dateTo) dateMatch = false;
+      }
+
       const q = searchQuery.toLowerCase().trim();
       const textMatch =
         !q ||
@@ -193,9 +210,9 @@ export default function ApprovalHistoryPage() {
         (item.employee_name && item.employee_name.toLowerCase().includes(q)) ||
         (item.category && item.category.toLowerCase().includes(q));
 
-      return statusMatch && textMatch;
+      return statusMatch && categoryMatch && dateMatch && textMatch;
     });
-  }, [expenses, statusFilter, searchQuery]);
+  }, [expenses, statusFilter, categoryFilter, dateFrom, dateTo, searchQuery]);
 
   const stats = useMemo(() => {
     const approvedCount = expenses.filter(
@@ -228,6 +245,18 @@ export default function ApprovalHistoryPage() {
             Review past approval decisions, audit timelines, and reviewer notes across your organization.
           </p>
         </div>
+
+        <button
+          type="button"
+          disabled={filteredExpenses.length === 0}
+          onClick={() =>
+            exportExpensesToCsv(filteredExpenses, "flowclaim-audit-report")
+          }
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-forest-700 text-white text-xs font-semibold hover:bg-forest-800 transition-colors disabled:opacity-50 shrink-0"
+        >
+          <Download className="w-4 h-4" />
+          Export CSV ({filteredExpenses.length})
+        </button>
       </div>
 
       {/* Notice Banner */}
@@ -334,24 +363,56 @@ export default function ApprovalHistoryPage() {
           </button>
         </div>
 
-        {/* Search Input */}
-        <div className="relative w-full sm:w-72">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+        {/* Category, Date Range & Search */}
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="bg-surface-50 rounded-xl px-3 py-2 text-xs text-forest-900 border border-surface-200 outline-none focus:ring-2 focus:ring-neon/30"
+          >
+            <option value="all">All categories</option>
+            <option value="Travel">Travel</option>
+            <option value="Food">Food</option>
+            <option value="Office">Office</option>
+            <option value="Other">Other</option>
+          </select>
+
           <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search vendor, category, employee..."
-            className="w-full bg-surface-50 rounded-xl pl-9 pr-4 py-2 text-xs text-forest-900 placeholder:text-surface-400 outline-none focus:ring-2 focus:ring-neon/30 transition-all font-inter border border-surface-200"
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            aria-label="From date"
+            className="bg-surface-50 rounded-xl px-2.5 py-2 text-xs text-forest-900 border border-surface-200 outline-none focus:ring-2 focus:ring-neon/30"
           />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-surface-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            aria-label="To date"
+            className="bg-surface-50 rounded-xl px-2.5 py-2 text-xs text-forest-900 border border-surface-200 outline-none focus:ring-2 focus:ring-neon/30"
+          />
+
+          <div className="relative flex-1 sm:w-60">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search vendor, category, employee..."
+              className="w-full bg-surface-50 rounded-xl pl-9 pr-8 py-2 text-xs text-forest-900 placeholder:text-surface-400 outline-none focus:ring-2 focus:ring-neon/30 transition-all font-inter border border-surface-200"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-surface-400 hover:text-surface-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -503,16 +564,33 @@ export default function ApprovalHistoryPage() {
                 {/* Expanded Decision Timeline */}
                 {isExpanded && (
                   <div className="px-6 py-5 border-t border-surface-100 bg-surface-50/40 animate-fade-in">
-                    <div className="mb-4 flex items-center justify-between">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-forest-800 flex items-center gap-2">
                         <History className="w-4 h-4 text-forest-600" />
                         Approval Decision Audit Trail
                       </h4>
-                      {expense.invoice_number && (
-                        <span className="text-xs text-surface-500">
-                          Invoice: <span className="font-mono">{expense.invoice_number}</span>
-                        </span>
-                      )}
+                      <div className="flex items-center gap-3">
+                        {expense.receipt_url && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReceiptPreview({
+                                url: expense.receipt_url,
+                                title: `${expense.vendor || "Expense"} — Receipt`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-forest-700 hover:text-forest-900 bg-white border border-surface-200 px-3 py-1 rounded-lg transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            View receipt
+                          </button>
+                        )}
+                        {expense.invoice_number && (
+                          <span className="text-xs text-surface-500">
+                            Invoice: <span className="font-mono">{expense.invoice_number}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {detailLoading && !detail && (
@@ -541,6 +619,13 @@ export default function ApprovalHistoryPage() {
           })}
         </div>
       )}
+
+      <ReceiptPreviewModal
+        open={!!receiptPreview}
+        receiptUrl={receiptPreview?.url}
+        title={receiptPreview?.title}
+        onClose={() => setReceiptPreview(null)}
+      />
     </div>
   );
 }

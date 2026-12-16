@@ -1,4 +1,4 @@
-﻿import { query } from "../../config/db.js";
+import { query } from "../../config/db.js";
 import { analyticsQueries } from "../../db/queries/analytics/analytics.queries.js";
 
 export const analyticsModel = {
@@ -22,5 +22,8 @@ export const analyticsModel = {
   },
   monthlyVelocity(companyId) {
     return query(analyticsQueries.monthlyVelocity, [companyId]);
+  },
+  monthlySpend(companyId) {
+    return query(analyticsQueries.monthlySpend, [companyId]);
   },
 };

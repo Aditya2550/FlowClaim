@@ -5,9 +5,11 @@ import AdminDashboard from "../features/analytics/components/AdminDashboard.jsx"
 
 export default function DashboardPage() {
   const { user } = useAuthContext();
-  const role = user?.role || "EMPLOYEE";
+  const role = String(user?.role || "employee").toLowerCase();
 
-  if (role === "MANAGER") return <ManagerDashboard />;
-  if (role === "ADMIN") return <AdminDashboard />;
+  if (role === "admin") return <AdminDashboard />;
+  if (["manager", "director", "finance"].includes(role)) {
+    return <ManagerDashboard />;
+  }
   return <EmployeeDashboard />;
 }

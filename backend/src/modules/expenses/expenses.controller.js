@@ -1,5 +1,6 @@
 import multer from "multer";
 import { extractReceiptData } from "./ocr.service.js";
+import { saveReceiptFile } from "../../services/receiptStorage.service.js";
 import { ocrResponseSchema } from "./expenses.validator.js";
 import { pool } from "../../config/db.js";
 import { notificationsModel } from "../notifications/notifications.model.js";
@@ -46,14 +47,20 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
   fileFilter: (req, file, cb) => {
-    const allowedMimes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
-    const allowedExtensions = /\.(jpg|jpeg|png|webp)$/i;
+    const allowedMimes = [
+      "image/jpeg",
+      "image/jpg",
+      "image/png",
+      "image/webp",
+      "application/pdf",
+    ];
+    const allowedExtensions = /\.(jpg|jpeg|png|webp|pdf)$/i;
 
     const mimeOk = allowedMimes.includes(file.mimetype);
     const extOk = allowedExtensions.test(file.originalname);
 
     if (!mimeOk && !extOk) {
-      return cb(new Error("Only JPEG, PNG, or WEBP images are allowed"));
+      return cb(new Error("Only JPEG, PNG, WEBP, or PDF files are allowed"));
     }
     cb(null, true);
   },
@@ -80,6 +87,7 @@ export async function createExpense(req, res) {
       category,
       vendor,
       description,
+      date,
       receipt_url,
       gst,
       invoice_number,
@@ -129,6 +137,7 @@ export async function createExpense(req, res) {
           gst: gst ?? null,
           invoiceNumber: invoice_number ?? null,
           paymentMethod: payment_method ?? null,
+          submittedAt: date || null,
         },
         client,
       );
@@ -406,6 +415,20 @@ export async function rejectExpense(req, res) {
   }
 }
 
+export async function uploadReceipt(req, res) {
+  try {
+    if (!req.file) {
+      return fail(res, 400, "No receipt file uploaded");
+    }
+
+    const receiptUrl = await saveReceiptFile(req.file, req.user?.companyId);
+    return ok(res, 201, { receipt_url: receiptUrl });
+  } catch (error) {
+    console.error("Receipt upload error:", error?.message || error);
+    return fail(res, 500, error.message || "Failed to upload receipt");
+  }
+}
+
 export async function parseReceipt(req, res) {
   try {
     if (!req.file) {
@@ -418,17 +441,24 @@ export async function parseReceipt(req, res) {
       req.file.size,
       "bytes",
     );
-    const extracted = await extractReceiptData(
-      req.file.buffer,
-      req.file.mimetype,
-    );
+
+    const [extracted, storedUrl] = await Promise.all([
+      extractReceiptData(req.file.buffer, req.file.mimetype),
+      saveReceiptFile(req.file, req.user?.companyId).catch((err) => {
+        console.error("Receipt storage warning:", err?.message || err);
+        return null;
+      }),
+    ]);
 
     const validated = ocrResponseSchema.safeParse(extracted);
     if (!validated.success) {
       return fail(res, 502, "OCR returned unexpected data format");
     }
 
-    return ok(res, 200, validated.data);
+    return ok(res, 200, {
+      ...validated.data,
+      receipt_url: storedUrl,
+    });
   } catch (error) {
     console.error("OCR Error processing receipt:", error?.message || error);
     return fail(res, 500, error.message || "Failed to process receipt");

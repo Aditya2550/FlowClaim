@@ -22,6 +22,18 @@ export const ocrResponseSchema = z.object({
   confidence: confidenceSchema,
 });
 
+const receiptUrlSchema = z
+  .string()
+  .refine(
+    (val) =>
+      val.startsWith("/uploads/") ||
+      val.startsWith("http://") ||
+      val.startsWith("https://"),
+    { message: "Invalid receipt URL" },
+  )
+  .nullable()
+  .optional();
+
 export const createExpenseSchema = z.object({
   body: z.object({
     amount: z.number().positive(),
@@ -29,7 +41,8 @@ export const createExpenseSchema = z.object({
     category: z.enum(ALLOWED_CATEGORIES),
     vendor: z.string().optional(),
     description: z.string().optional(),
-    receipt_url: z.string().url().nullable().optional(),
+    date: z.string().nullable().optional(),
+    receipt_url: receiptUrlSchema,
     gst: z.number().nullable().optional(),
     invoice_number: z.string().nullable().optional(),
     payment_method: z.string().nullable().optional(),

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { getExpenses } from "../../../api/expenseService.js";
 import ApprovalStepper from "../../approval/components/ApprovalStepper.jsx";
-import { Filter, Download, ChevronDown } from "lucide-react";
+import ReceiptPreviewModal from "../../../components/ui/ReceiptPreviewModal.jsx";
+import { exportExpensesToCsv } from "../../../utils/csvExport.js";
+import { Filter, Download, Eye, Search } from "lucide-react";
 
 const CATEGORY_TAGS = {
   Office: { bg: "bg-emerald-50 text-emerald-700" },
@@ -28,6 +30,11 @@ function toSteps(rawSteps = []) {
 
 export default function ExpenseList({ refreshKey = 0 }) {
   const [showAll, setShowAll] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [receiptPreview, setReceiptPreview] = useState(null);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -61,131 +68,260 @@ export default function ExpenseList({ refreshKey = 0 }) {
     };
   }, [refreshKey]);
 
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      if (categoryFilter !== "all" && item.category !== categoryFilter) {
+        return false;
+      }
+      if (
+        statusFilter !== "all" &&
+        String(item.status || "pending").toLowerCase() !== statusFilter
+      ) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hay = [item.vendor, item.description, item.category, item.id]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, categoryFilter, statusFilter, searchQuery]);
+
+  const hasActiveFilter =
+    categoryFilter !== "all" || statusFilter !== "all" || Boolean(searchQuery);
+
   const visibleItems = useMemo(
-    () => (showAll ? items : items.slice(0, 3)),
-    [items, showAll],
+    () => (showAll || hasActiveFilter ? filteredItems : filteredItems.slice(0, 5)),
+    [filteredItems, showAll, hasActiveFilter],
   );
-  const remaining = Math.max(items.length - 3, 0);
+  const remaining = Math.max(filteredItems.length - visibleItems.length, 0);
 
   return (
     <div className="ethereal-card !p-0 overflow-hidden">
       {/* Header */}
-      <div className="px-6 py-5 flex items-center justify-between">
-        <h2 className="font-manrope font-bold text-lg text-forest-900">
-          Expense Ledger
-        </h2>
+      <div className="px-6 py-5 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="font-manrope font-bold text-lg text-forest-900">
+            Expense Ledger
+          </h2>
+          {hasActiveFilter && (
+            <p className="text-xs text-surface-500 mt-0.5 tabular-nums">
+              Showing {filteredItems.length} of {items.length} records
+            </p>
+          )}
+        </div>
         <div className="flex items-center gap-2">
-          <button className="p-2.5 rounded-xl hover:bg-surface-100 transition-colors text-surface-400">
+          <button
+            type="button"
+            onClick={() => setShowFilters((prev) => !prev)}
+            aria-expanded={showFilters}
+            aria-label="Filter expenses"
+            className={`p-2.5 rounded-xl transition-colors ${
+              showFilters || hasActiveFilter
+                ? "bg-forest-50 text-forest-700"
+                : "hover:bg-surface-100 text-surface-400"
+            }`}
+          >
             <Filter className="w-4 h-4" />
           </button>
           <button
-            className="p-2.5 rounded-xl hover:bg-surface-100 transition-colors text-surface-400"
-            onClick={() => setShowAll((prev) => !prev)}
+            type="button"
+            disabled={filteredItems.length === 0}
+            aria-label="Export expenses to CSV"
+            title="Export filtered expenses to CSV"
+            className="p-2.5 rounded-xl hover:bg-surface-100 transition-colors text-surface-500 hover:text-forest-700 disabled:opacity-40"
+            onClick={() =>
+              exportExpensesToCsv(filteredItems, "flowclaim-expenses")
+            }
           >
             <Download className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Column Headers */}
-      <div className="grid grid-cols-[2fr_1fr_1.5fr_1fr] px-6 py-3 bg-surface-50">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-          Details
-        </span>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-          Category
-        </span>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-          Lifecycle Status
-        </span>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500 text-right">
-          Amount
-        </span>
-      </div>
-
-      {/* Rows */}
-      {loading && (
-        <div className="px-6 py-10 text-sm text-surface-500">
-          Loading expenses...
+      {/* Collapsible Filter Bar */}
+      {showFilters && (
+        <div className="px-6 pb-4 flex flex-wrap items-center gap-2.5 border-b border-surface-200">
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-surface-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search vendor or description..."
+              className="w-full bg-surface-100 rounded-lg pl-8 pr-3 py-2 text-xs text-forest-900 placeholder:text-surface-400 outline-none focus:ring-2 focus:ring-forest-500/20"
+            />
+          </div>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="bg-surface-100 rounded-lg px-3 py-2 text-xs text-forest-900 outline-none"
+          >
+            <option value="all">All categories</option>
+            <option value="Travel">Travel</option>
+            <option value="Food">Food</option>
+            <option value="Office">Office</option>
+            <option value="Other">Other</option>
+          </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by status"
+            className="bg-surface-100 rounded-lg px-3 py-2 text-xs text-forest-900 outline-none"
+          >
+            <option value="all">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="rejected">Rejected</option>
+          </select>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter("all");
+                setStatusFilter("all");
+                setSearchQuery("");
+              }}
+              className="text-xs font-semibold text-forest-700 hover:underline px-2"
+            >
+              Reset
+            </button>
+          )}
         </div>
       )}
 
-      {!loading && error && (
-        <div className="px-6 py-10 text-sm text-red-600">{error}</div>
-      )}
+      {/* Responsive Table Wrapper */}
+      <div className="overflow-x-auto">
+        <div className="min-w-[600px]">
+          {/* Column Headers */}
+          <div className="grid grid-cols-[2fr_1fr_1.5fr_1fr] px-6 py-3 bg-surface-100/70 border-y border-surface-200">
+            <span className="text-xs font-medium text-surface-500">Details</span>
+            <span className="text-xs font-medium text-surface-500">Category</span>
+            <span className="text-xs font-medium text-surface-500">Status</span>
+            <span className="text-xs font-medium text-surface-500 text-right">
+              Amount
+            </span>
+          </div>
 
-      {!loading && !error && visibleItems.length === 0 && (
-        <div className="px-6 py-10 text-center text-sm text-surface-500">
-          Start your fast expense approval journey by logging an expense above.
-        </div>
-      )}
+          {/* Rows */}
+          {loading && (
+            <div className="px-6 py-10 text-sm text-surface-500">
+              Loading expenses...
+            </div>
+          )}
 
-      {!loading && !error && visibleItems.length > 0 && (
-        <div>
-          {visibleItems.map((expense, index) => {
-            const catStyle =
-              CATEGORY_TAGS[expense.category] || CATEGORY_TAGS.Other;
-            const amount = Number(
-              expense.converted_amount || expense.amount || 0,
-            );
-            const currency = expense.base_currency || expense.currency || "USD";
-            const stepper = toSteps(expense.approval_steps || []);
+          {!loading && error && (
+            <div className="px-6 py-10 text-sm text-red-600">{error}</div>
+          )}
 
-            return (
-              <div
-                key={expense.id}
-                className={`grid grid-cols-[2fr_1fr_1.5fr_1fr] items-center px-6 py-5 transition-colors hover:bg-surface-50 cursor-pointer ${
-                  index > 0 ? "bg-white" : ""
-                }`}
-              >
-                {/* Details */}
-                <div>
-                  <p className="font-manrope font-semibold text-sm text-forest-900">
-                    {expense.vendor || expense.description || "Expense"}
-                  </p>
-                  <p className="text-xs text-surface-500 mt-0.5">
-                    {formatDate(expense.submitted_at)} • ID: #
-                    {String(expense.id || "").slice(0, 8)}
-                  </p>
-                </div>
+          {!loading && !error && visibleItems.length === 0 && (
+            <div className="px-6 py-10 text-center text-sm text-surface-500">
+              {items.length === 0
+                ? "No expenses logged yet."
+                : "No expenses match the selected filters."}
+            </div>
+          )}
 
-                {/* Category Badge */}
-                <div>
-                  <span
-                    className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg ${catStyle.bg}`}
+          {!loading && !error && visibleItems.length > 0 && (
+            <div className="divide-y divide-surface-200">
+              {visibleItems.map((expense) => {
+                const catStyle =
+                  CATEGORY_TAGS[expense.category] || CATEGORY_TAGS.Other;
+                const amount = Number(
+                  expense.converted_amount || expense.amount || 0,
+                );
+                const currency =
+                  expense.base_currency || expense.currency || "USD";
+                const stepper = toSteps(expense.approval_steps || []);
+
+                return (
+                  <div
+                    key={expense.id}
+                    className="grid grid-cols-[2fr_1fr_1.5fr_1fr] items-center px-6 py-4 bg-white transition-colors hover:bg-surface-100/50"
                   >
-                    {expense.category}
-                  </span>
-                </div>
+                    {/* Details */}
+                    <div className="min-w-0 pr-3">
+                      <div className="flex items-center gap-2">
+                        <p className="font-manrope font-semibold text-sm text-forest-900 truncate">
+                          {expense.vendor || expense.description || "Expense"}
+                        </p>
+                        {expense.receipt_url && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReceiptPreview({
+                                url: expense.receipt_url,
+                                title: `${expense.vendor || "Expense"} — Receipt`,
+                              })
+                            }
+                            aria-label="Preview receipt"
+                            title="Preview receipt"
+                            className="p-1 rounded-md text-forest-700 hover:bg-forest-50 transition-colors shrink-0"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-xs text-surface-500 mt-0.5 tabular-nums">
+                        {formatDate(expense.submitted_at)} · #
+                        {String(expense.id || "").slice(0, 8)}
+                      </p>
+                    </div>
 
-                {/* Mini Stepper */}
-                <div className="flex items-center gap-3">
-                  <ApprovalStepper steps={stepper} variant="mini" />
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                    {String(expense.status || "pending").replace(/_/g, " ")}
-                  </span>
-                </div>
+                    {/* Category Badge */}
+                    <div>
+                      <span
+                        className={`text-xs font-medium px-2.5 py-1 rounded-md ${catStyle.bg}`}
+                      >
+                        {expense.category}
+                      </span>
+                    </div>
 
-                {/* Amount */}
-                <p className="font-manrope font-bold text-base text-forest-900 text-right">
-                  {currency}{" "}
-                  {amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
-                </p>
-              </div>
-            );
-          })}
+                    {/* Mini Stepper */}
+                    <div className="flex items-center gap-3">
+                      <ApprovalStepper steps={stepper} variant="mini" />
+                      <span className="text-xs font-medium text-surface-500 capitalize">
+                        {String(expense.status || "pending").replace(/_/g, " ")}
+                      </span>
+                    </div>
+
+                    {/* Amount */}
+                    <p className="font-manrope font-semibold text-sm text-forest-900 text-right tabular-nums">
+                      {currency}{" "}
+                      {amount.toLocaleString("en-US", {
+                        minimumFractionDigits: 2,
+                      })}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {/* Show More */}
       {!loading && !error && !showAll && remaining > 0 && (
         <button
+          type="button"
           onClick={() => setShowAll(true)}
-          className="w-full py-4 text-center text-xs font-bold uppercase tracking-wider text-surface-500 hover:text-forest-600 hover:bg-surface-50 transition-colors"
+          className="w-full py-3.5 text-center text-xs font-semibold text-surface-500 hover:text-forest-700 hover:bg-surface-100/60 border-t border-surface-200 transition-colors"
         >
-          Show {remaining} More Records
+          Show {remaining} more records
         </button>
       )}
+
+      <ReceiptPreviewModal
+        open={!!receiptPreview}
+        receiptUrl={receiptPreview?.url}
+        title={receiptPreview?.title}
+        onClose={() => setReceiptPreview(null)}
+      />
     </div>
   );
 }

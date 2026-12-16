@@ -1,5 +1,6 @@
 import cors from "cors";
 import express from "express";
+import path from "path";
 import helmet from "helmet";
 import compression from "compression";
 import rateLimit from "express-rate-limit";
@@ -11,7 +12,11 @@ import { notFound } from "./middleware/notFound.js";
 import { env } from "./config/env.js";
 
 const app = express();
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 app.use(compression());
 app.use(
   cors({
@@ -31,6 +36,7 @@ app.use(
 app.use(morgan("dev"));
 app.use(express.json({ limit: "5mb" }));
 app.use(cookieParser());
+app.use("/uploads", express.static(path.resolve("uploads")));
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.use("/api", routes);

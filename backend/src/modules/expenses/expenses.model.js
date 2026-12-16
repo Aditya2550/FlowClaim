@@ -1,4 +1,4 @@
-﻿import { pool } from "../../config/db.js";
+import { pool } from "../../config/db.js";
 
 export const expensesModel = {
   async findCompanyBaseCurrency(companyId, client = pool) {
@@ -40,8 +40,8 @@ export const expensesModel = {
   async insertExpense(payload, client = pool) {
     const result = await client.query(
       `INSERT INTO expenses
-     (user_id, company_id, amount, currency, converted_amount, base_currency, category, vendor, description, receipt_url, status, gst, invoice_number, payment_method)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12, $13)
+     (user_id, company_id, amount, currency, converted_amount, base_currency, category, vendor, description, receipt_url, status, gst, invoice_number, payment_method, submitted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12, $13, COALESCE($14::timestamptz, NOW()))
      RETURNING *`,
       [
         payload.userId,
@@ -57,6 +57,7 @@ export const expensesModel = {
         payload.gst ?? null,
         payload.invoiceNumber ?? null,
         payload.paymentMethod ?? null,
+        payload.submittedAt ?? null,
       ],
     );
     return result.rows[0];
@@ -76,8 +77,11 @@ export const expensesModel = {
     const result = await client.query(
       `SELECT
          e.*,
+         u.name AS employee_name,
+         u.role AS employee_role,
          COALESCE(steps.approval_steps, '[]'::json) AS approval_steps
        FROM expenses e
+       LEFT JOIN users u ON u.id = e.user_id
        LEFT JOIN LATERAL (
          SELECT json_agg(
            json_build_object(
@@ -119,8 +123,11 @@ export const expensesModel = {
     const result = await client.query(
       `SELECT
          e.*,
+         u.name AS employee_name,
+         u.role AS employee_role,
          COALESCE(steps.approval_steps, '[]'::json) AS approval_steps
        FROM expenses e
+       LEFT JOIN users u ON u.id = e.user_id
        LEFT JOIN LATERAL (
          SELECT json_agg(
            json_build_object(
@@ -147,8 +154,11 @@ export const expensesModel = {
     const result = await client.query(
       `SELECT
          e.*,
+         u.name AS employee_name,
+         u.role AS employee_role,
          COALESCE(steps.approval_steps, '[]'::json) AS approval_steps
        FROM expenses e
+       LEFT JOIN users u ON u.id = e.user_id
        JOIN approval_steps s
          ON s.expense_id = e.id
        LEFT JOIN LATERAL (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { approveExpense, rejectExpense } from "../../../api/expenseService.js";
 import { getPending } from "../../../api/approvalService.js";
@@ -12,9 +12,14 @@ import {
   Car,
   Sparkles,
   Filter,
+  FileText,
+  Eye,
+  Search,
 } from "lucide-react";
 import Button from "../../../components/ui/Button.jsx";
+import ReceiptPreviewModal from "../../../components/ui/ReceiptPreviewModal.jsx";
 import RejectModal from "./RejectModal.jsx";
+import { isPdfReceipt, resolveReceiptUrl } from "../../../utils/receiptUrl.js";
 
 const MERCHANT_ICONS = {
   Plane: Plane,
@@ -33,6 +38,33 @@ export default function ApprovalQueue() {
   const [rejectTarget, setRejectTarget] = useState(null);
   const [highlightedId, setHighlightedId] = useState(null);
   const [notice, setNotice] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [receiptPreview, setReceiptPreview] = useState(null);
+
+  const filteredItems = useMemo(() => {
+    return items.filter((item) => {
+      if (categoryFilter !== "all" && item.category !== categoryFilter) {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const hay = [
+          item.vendor,
+          item.description,
+          item.category,
+          item.employee_name,
+          item.employee?.name,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, categoryFilter, searchQuery]);
 
   const loadPending = useCallback(async () => {
     setLoading(true);
@@ -150,14 +182,64 @@ export default function ApprovalQueue() {
   return (
     <div>
       {/* Header */}
-      <div className="flex items-center justify-between mb-5">
+      <div className="flex items-center justify-between mb-4">
         <h2 className="font-manrope font-bold text-lg text-forest-900">
-          Pending Queue ({items.length})
+          Pending Queue ({filteredItems.length}
+          {filteredItems.length !== items.length ? ` of ${items.length}` : ""})
         </h2>
-        <button className="p-2.5 rounded-xl hover:bg-surface-100 transition-colors text-surface-400">
+        <button
+          type="button"
+          onClick={() => setShowFilters((prev) => !prev)}
+          aria-expanded={showFilters}
+          aria-label="Toggle queue filters"
+          className={`p-2.5 rounded-xl transition-colors ${
+            showFilters || categoryFilter !== "all" || searchQuery
+              ? "bg-forest-50 text-forest-700"
+              : "hover:bg-surface-100 text-surface-400"
+          }`}
+        >
           <Filter className="w-4 h-4" />
         </button>
       </div>
+
+      {showFilters && (
+        <div className="mb-4 p-4 rounded-2xl bg-white border border-surface-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search employee, vendor, description..."
+              className="w-full bg-surface-100 rounded-xl pl-9 pr-3 py-2 text-xs text-forest-900 placeholder:text-surface-400 outline-none focus:ring-2 focus:ring-forest-500/20"
+            />
+          </div>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="bg-surface-100 rounded-xl px-3 py-2 text-xs font-medium text-forest-900 outline-none focus:ring-2 focus:ring-forest-500/20"
+          >
+            <option value="all">All categories</option>
+            <option value="Travel">Travel</option>
+            <option value="Food">Food</option>
+            <option value="Office">Office</option>
+            <option value="Other">Other</option>
+          </select>
+          {(categoryFilter !== "all" || searchQuery) && (
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter("all");
+                setSearchQuery("");
+              }}
+              className="text-xs font-semibold text-forest-700 hover:underline px-2"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      )}
 
       {notice && (
         <div className="mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-center justify-between animate-fade-in shadow-sm">
@@ -188,13 +270,14 @@ export default function ApprovalQueue() {
 
         {!loading &&
           !error &&
-          items.map((item) => {
+          filteredItems.map((item) => {
             const MerchantIcon = MERCHANT_ICONS[item.merchantIcon] || Plane;
             const amounts = displayAmount(item);
+            const riskLevel = String(item.risk_level || "LOW").toUpperCase();
             const riskColor =
-              item.risk_level === "LOW"
-                ? "text-emerald-500"
-                : item.risk_level === "MEDIUM"
+              riskLevel === "LOW"
+                ? "text-emerald-600"
+                : riskLevel === "MEDIUM"
                   ? "text-amber-500"
                   : "text-red-500";
 
@@ -233,67 +316,118 @@ export default function ApprovalQueue() {
                   </span>
                 </div>
 
-                {/* Merchant & Purpose */}
-                <div className="mb-5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
-                    Merchant & Purpose
-                  </p>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-xl bg-surface-100">
-                      <MerchantIcon className="w-5 h-5 text-forest-500" />
+                {/* Details + Side-by-Side Receipt Preview */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-5">
+                  <div className={item.receipt_url ? "lg:col-span-8" : "lg:col-span-12"}>
+                    {/* Merchant & Purpose */}
+                    <div className="mb-5">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
+                        Merchant &amp; Purpose
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <div className="p-2 rounded-xl bg-surface-100">
+                          <MerchantIcon className="w-5 h-5 text-forest-500" />
+                        </div>
+                        <div>
+                          <p className="font-manrope font-semibold text-forest-900">
+                            {item.vendor || "Expense"}
+                          </p>
+                          {item.description && (
+                            <p className="text-xs text-surface-500 mt-0.5">
+                              {item.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <p className="font-manrope font-semibold text-forest-900">
-                      {item.vendor || "Expense"}
-                    </p>
-                  </div>
-                </div>
 
-                {/* Currency Display */}
-                <div className="grid grid-cols-2 gap-4 mb-5">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">
-                      Original Currency
-                    </p>
-                    <p className="font-manrope font-bold text-2xl text-forest-900">
-                      {amounts.sourceCurrency}{" "}
-                      {amounts.original.toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-neon-700 mb-1">
-                      Company Currency
-                    </p>
-                    <p className="font-manrope font-bold text-2xl text-forest-900">
-                      {amounts.companyCurrency}{" "}
-                      {amounts.converted.toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </p>
-                  </div>
-                </div>
+                    {/* Currency Display */}
+                    <div className="grid grid-cols-2 gap-4 mb-5">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-1">
+                          Original Currency
+                        </p>
+                        <p className="font-manrope font-bold text-2xl text-forest-900 tabular-nums">
+                          {amounts.sourceCurrency}{" "}
+                          {amounts.original.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-neon-700 mb-1">
+                          Company Currency
+                        </p>
+                        <p className="font-manrope font-bold text-2xl text-forest-900 tabular-nums">
+                          {amounts.companyCurrency}{" "}
+                          {amounts.converted.toLocaleString("en-US", {
+                            minimumFractionDigits: 2,
+                          })}
+                        </p>
+                      </div>
+                    </div>
 
-                {/* AI Audit Note */}
-                <div className="bg-gradient-to-r from-surface-50 to-white border border-surface-100 rounded-2xl p-5 mb-6">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Sparkles className="w-3.5 h-3.5 text-forest-500" />
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                      Risk Level
-                    </p>
+                    {/* Risk Level */}
+                    <div className="bg-gradient-to-r from-surface-50 to-white border border-surface-100 rounded-2xl p-4">
+                      <div className="flex items-center gap-2 mb-1">
+                        <Sparkles className="w-3.5 h-3.5 text-forest-500" />
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                          Risk Level
+                        </p>
+                      </div>
+                      <p
+                        className={`text-sm leading-relaxed font-semibold ${riskColor}`}
+                      >
+                        {item.risk_level || "LOW"}
+                      </p>
+                    </div>
                   </div>
-                  <p
-                    className={`text-sm leading-relaxed font-semibold ${riskColor}`}
-                  >
-                    {item.risk_level || "LOW"}
-                  </p>
+
+                  {item.receipt_url && (
+                    <div className="lg:col-span-4 flex flex-col">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500 mb-2">
+                        Attached Receipt
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReceiptPreview({
+                            url: item.receipt_url,
+                            title: `${item.vendor || "Expense"} — Receipt`,
+                          })
+                        }
+                        className="group/rcpt relative flex-1 min-h-[160px] rounded-2xl border border-surface-200 bg-surface-100 overflow-hidden flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest-600"
+                      >
+                        {isPdfReceipt(item.receipt_url) ? (
+                          <div className="flex flex-col items-center gap-2 text-forest-700 p-4">
+                            <FileText className="w-8 h-8" />
+                            <span className="text-xs font-semibold">View PDF Receipt</span>
+                          </div>
+                        ) : (
+                          <img
+                            src={resolveReceiptUrl(item.receipt_url)}
+                            alt={`${item.vendor || "Expense"} receipt`}
+                            className="w-full h-44 object-cover"
+                          />
+                        )}
+                        <div className="absolute inset-0 bg-forest-950/40 opacity-0 group-hover/rcpt:opacity-100 transition-opacity flex items-center justify-center">
+                          <span className="inline-flex items-center gap-1.5 bg-white text-forest-900 text-xs font-semibold px-3 py-1.5 rounded-lg shadow">
+                            <Eye className="w-3.5 h-3.5" />
+                            Inspect receipt
+                          </span>
+                        </div>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Action Buttons */}
                 <div className="flex gap-4 pt-2 border-t border-surface-100 mt-2">
                   <button
+                    type="button"
+                    disabled={actionLoadingId === item.id}
                     onClick={() => setRejectTarget(item)}
-                    className="flex-1 flex items-center justify-center gap-2 bg-red-50 text-red-600 font-semibold rounded-xl px-6 py-3.5 hover:bg-red-100 hover:shadow-md transition-all text-sm active:scale-95"
+                    className="flex-1 flex items-center justify-center gap-2 bg-red-50 text-red-600 font-semibold rounded-xl px-6 py-3.5 hover:bg-red-100 transition-colors text-sm active:scale-95 disabled:opacity-50"
                   >
                     <X className="w-4 h-4" />
                     Reject
@@ -301,7 +435,7 @@ export default function ApprovalQueue() {
                   <Button
                     onClick={() => handleApprove(item.id)}
                     loading={actionLoadingId === item.id}
-                    className="flex-1 !py-3.5 shadow-[0_4px_15px_rgba(0,255,102,0.25)] hover:shadow-[0_6px_20px_rgba(0,255,102,0.3)] hover:scale-[1.02] transition-all"
+                    className="flex-1 !py-3.5"
                   >
                     <CheckCircle2 className="w-5 h-5" />
                     Approve
@@ -311,10 +445,12 @@ export default function ApprovalQueue() {
             );
           })}
 
-        {!loading && !error && items.length === 0 && (
+        {!loading && !error && filteredItems.length === 0 && (
           <div className="ethereal-card text-center py-12">
             <p className="text-surface-400 text-sm">
-              All caught up! No pending items.
+              {items.length === 0
+                ? "All caught up. No pending items."
+                : "No pending items match your current filters."}
             </p>
           </div>
         )}
@@ -326,6 +462,14 @@ export default function ApprovalQueue() {
         expense={rejectTarget}
         onClose={() => setRejectTarget(null)}
         onReject={(reason) => handleReject(rejectTarget?.id, reason)}
+      />
+
+      {/* Receipt Preview Modal */}
+      <ReceiptPreviewModal
+        open={!!receiptPreview}
+        receiptUrl={receiptPreview?.url}
+        title={receiptPreview?.title}
+        onClose={() => setReceiptPreview(null)}
       />
     </div>
   );

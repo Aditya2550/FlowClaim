@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { getExpenses } from "../../../api/expenseService.js";
+import { isPdfReceipt, resolveReceiptUrl } from "../../../utils/receiptUrl.js";
 import {
   ArrowRight,
   Plane,
@@ -38,7 +40,7 @@ function timeAgo(dateStr) {
   return `${diffDays}d ago`;
 }
 
-export default function RecentSpendingCards() {
+export default function RecentSpendingCards({ refreshKey = 0 }) {
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -54,7 +56,7 @@ export default function RecentSpendingCards() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshKey]);
 
   return (
     <div>
@@ -67,10 +69,13 @@ export default function RecentSpendingCards() {
             Review your latest submitted claims
           </p>
         </div>
-        <button className="flex items-center gap-2 text-sm text-forest-600 font-semibold hover:text-neon-700 transition-colors">
+        <Link
+          to="/expenses"
+          className="flex items-center gap-2 text-sm text-forest-600 font-semibold hover:text-neon-700 transition-colors"
+        >
           View All
           <ArrowRight className="w-4 h-4" />
-        </button>
+        </Link>
       </div>
 
       {loading && <p className="text-sm text-surface-500">Loading...</p>}
@@ -96,10 +101,18 @@ export default function RecentSpendingCards() {
                 <div
                   className={`${cat.bg} rounded-xl h-36 flex items-center justify-center mb-4 relative overflow-hidden`}
                 >
-                  <cat.icon
-                    className="w-10 h-10 text-forest-900/30 group-hover:text-forest-900/50 transition-colors"
-                    strokeWidth={1.5}
-                  />
+                  {expense.receipt_url && !isPdfReceipt(expense.receipt_url) ? (
+                    <img
+                      src={resolveReceiptUrl(expense.receipt_url)}
+                      alt={expense.vendor || "Receipt"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <cat.icon
+                      className="w-10 h-10 text-forest-900/30 group-hover:text-forest-900/50 transition-colors"
+                      strokeWidth={1.5}
+                    />
+                  )}
                   <span
                     className={`absolute bottom-3 left-3 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg ${cat.tag}`}
                   >
