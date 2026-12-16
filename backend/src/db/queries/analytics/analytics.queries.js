@@ -1,4 +1,4 @@
-﻿export const analyticsQueries = {
+export const analyticsQueries = {
   byCategory:
     "SELECT category, SUM(converted_amount) AS total FROM expenses WHERE company_id = $1 GROUP BY category ORDER BY total DESC",
   byUser:
@@ -45,13 +45,26 @@
 `,
   monthlyVelocity: `
   SELECT 
-    TO_CHAR(submitted_at, 'Dy') AS day,
+    TO_CHAR(submitted_at, 'Mon DD') AS day,
     submitted_at::date AS date,
-    SUM(converted_amount) AS amount
+    SUM(converted_amount) AS amount,
+    COUNT(*)::int AS count
   FROM expenses
   WHERE company_id = $1
     AND submitted_at >= NOW() - INTERVAL '30 days'
   GROUP BY day, date
   ORDER BY date
+`,
+  monthlySpend: `
+  SELECT
+    TO_CHAR(submitted_at, 'Mon') AS month,
+    EXTRACT(YEAR FROM submitted_at)::int AS year_num,
+    EXTRACT(MONTH FROM submitted_at)::int AS month_num,
+    SUM(converted_amount) AS amount,
+    COUNT(*)::int AS count
+  FROM expenses
+  WHERE company_id = $1
+  GROUP BY month, year_num, month_num
+  ORDER BY year_num, month_num
 `,
 };

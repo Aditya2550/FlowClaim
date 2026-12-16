@@ -1,4 +1,4 @@
-﻿import { asyncHandler } from "../../utils/asyncHandler.js";
+import { asyncHandler } from "../../utils/asyncHandler.js";
 import { analyticsModel } from "./analytics.model.js";
 
 export const summary = asyncHandler(async (req, res) => {
@@ -11,6 +11,7 @@ export const summary = asyncHandler(async (req, res) => {
     riskTrend,
     approvalRate,
     monthlyVelocity,
+    monthlySpend,
   ] = await Promise.all([
     analyticsModel.byCategory(companyId),
     analyticsModel.byUser(companyId),
@@ -19,6 +20,7 @@ export const summary = asyncHandler(async (req, res) => {
     analyticsModel.riskTrend(companyId),
     analyticsModel.approvalRate(companyId),
     analyticsModel.monthlyVelocity(companyId),
+    analyticsModel.monthlySpend(companyId),
   ]);
   res.json({
     byCategory: byCategory.rows,
@@ -28,5 +30,6 @@ export const summary = asyncHandler(async (req, res) => {
     riskTrend: riskTrend.rows,
     approvalRate: approvalRate.rows,
     monthlyVelocity: monthlyVelocity.rows,
+    monthlySpend: monthlySpend.rows,
   });
 });

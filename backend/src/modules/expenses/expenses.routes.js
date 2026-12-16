@@ -1,4 +1,4 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorize } from "../../middleware/authorize.js";
 import { validateRequest } from "../../middleware/validateRequest.js";
@@ -15,6 +15,7 @@ import {
   listPendingForApprover,
   parseReceipt,
   rejectExpense,
+  uploadReceipt,
   uploadReceiptMiddleware,
 } from "./expenses.controller.js";
 
@@ -63,6 +64,12 @@ router.patch(
   authorize("manager", "finance", "director", "admin"),
   validateRequest(approveRejectSchema),
   rejectExpense,
+);
+router.post(
+  "/receipt",
+  authorize("employee", "manager", "admin", "director", "finance"),
+  handleUpload,
+  uploadReceipt,
 );
 router.post(
   "/ocr",
