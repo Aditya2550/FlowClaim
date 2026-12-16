@@ -3,7 +3,7 @@ import { Upload, ArrowUpCircle, Plus, FileSearch } from "lucide-react";
 import ExpenseForm from "./ExpenseForm.jsx";
 import RecentSpendingCards from "./RecentSpendingCards.jsx";
 import ExpenseList from "./ExpenseList.jsx";
-import { scanReceipt } from "../../../api/ocrService.js";
+import { scanReceipt, uploadReceiptFile } from "../../../api/ocrService.js";
 
 export default function EmployeeDashboard() {
   const [showForm, setShowForm] = useState(false);
@@ -33,7 +33,7 @@ export default function EmployeeDashboard() {
 
       <DropZone onExtracted={openFormWithData} />
 
-      <RecentSpendingCards />
+      <RecentSpendingCards refreshKey={refreshKey} />
 
       <ExpenseList refreshKey={refreshKey} />
 
@@ -105,10 +105,25 @@ function DropZone({ onExtracted }) {
         gst: extracted?.gst ? String(extracted.gst) : "",
         invoice_number: extracted?.invoiceNumber || "",
         payment_method: extracted?.paymentMethod || "",
+        receipt_url: extracted?.receipt_url || "",
       });
     } catch {
-      setScanning(false);
-      setScanError("Receipt scan failed. Try again or fill the form manually.");
+      try {
+        const uploaded = await uploadReceiptFile(file);
+        setScanning(false);
+        onExtracted({
+          title: "",
+          amount: "",
+          currency: "USD",
+          vendor: "",
+          date: new Date().toISOString().split("T")[0],
+          category: "Travel",
+          receipt_url: uploaded?.receipt_url || "",
+        });
+      } catch {
+        setScanning(false);
+        setScanError("Receipt scan failed. Try again or fill the form manually.");
+      }
     }
   }
 
@@ -145,7 +160,7 @@ function DropZone({ onExtracted }) {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/jpeg,image/png,image/webp,application/pdf"
         className="hidden"
         onChange={handleFileSelect}
       />
