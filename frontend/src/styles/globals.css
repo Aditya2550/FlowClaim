@@ -63,14 +63,10 @@
     -webkit-backdrop-filter: blur(30px);
   }
 
-  /* Card with tonal layering (no harsh shadows) */
+  /* Card with steady hairline border (no twitchy hover shadow jump) */
   .ethereal-card {
-    @apply bg-white rounded-2xl p-6 transition-colors duration-200;
-    box-shadow: 0 1px 3px rgba(26, 77, 46, 0.04);
-  }
-
-  .ethereal-card:hover {
-    box-shadow: 0 4px 12px rgba(26, 77, 46, 0.08);
+    @apply bg-white rounded-2xl p-6 border border-surface-200;
+    box-shadow: 0 1px 2px rgba(26, 77, 46, 0.04);
   }
 
   /* Skeleton shimmer */
