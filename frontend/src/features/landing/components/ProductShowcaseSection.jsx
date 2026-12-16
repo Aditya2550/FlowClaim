@@ -194,7 +194,7 @@ export default function ProductShowcaseSection({
                 type="button"
                 className="relative group cursor-pointer mx-auto max-w-4xl block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-600 rounded-[24px]"
                 onClick={() =>
-                  setActiveModalImage("/assets/screenshots/hero-laptop-frame.png")
+                  setActiveModalImage("/assets/screenshots/analytics-overview.png")
                 }
               >
                 <div className="absolute -inset-4 bg-gradient-to-r from-forest-400/20 via-emerald-400/10 to-forest-400/20 rounded-[40px] blur-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none" />
@@ -202,13 +202,10 @@ export default function ProductShowcaseSection({
                 <div className="relative mx-auto overflow-hidden rounded-2xl sm:rounded-[24px] shadow-2xl transition-all duration-500 group-hover:-translate-y-1.5 ring-1 ring-black/5 bg-white">
                   <div className="absolute inset-0 bg-gradient-to-b from-white/40 to-transparent pointer-events-none rounded-2xl z-10" />
                   <img
-                    src="/assets/screenshots/hero-laptop-frame.png"
-                    alt="FlowClaim Product Showcase on Laptop"
+                    src="/assets/screenshots/analytics-overview.png"
+                    alt="FlowClaim Live Analytics Dashboard"
                     loading="lazy"
                     className="w-full h-auto object-cover relative z-0"
-                    onError={(e) => {
-                      e.currentTarget.src = "/assets/screenshots/hero-laptop-dashboard.png";
-                    }}
                   />
                   <div className="absolute inset-0 bg-forest-950/30 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-all duration-300 z-20 flex items-center justify-center">
                     <span className="bg-white text-forest-950 font-extrabold px-6 py-3.5 rounded-full shadow-2xl flex items-center gap-2 transform translate-y-4 group-hover:translate-y-0 transition-all duration-300 text-sm">
