@@ -11,19 +11,80 @@ function formatDate(value) {
   return date.toLocaleDateString();
 }
 
-function toFullSteps(timeline = []) {
-  return timeline.map((step) => ({
-    step: step.sequence,
-    role: step.approver_name || `Approver ${step.sequence}`,
-    name:
-      step.status === "approved"
-        ? `Approved${step.comment ? ` - "${step.comment}"` : ""}`
-        : step.status === "rejected"
-          ? `Rejected - "${step.comment || "No reason given"}"`
-          : "Awaiting decision",
-    description: step.acted_at ? formatDate(step.acted_at) : null,
-    status: String(step.status || "pending").toUpperCase(),
-  }));
+function toFullSteps(timeline = [], expenseStatus = "pending") {
+  const normalizedExpense = String(expenseStatus || "pending").toLowerCase();
+  return timeline.map((step) => {
+    const stepStatus = String(step.status || "pending").toLowerCase();
+    let label = "Awaiting decision";
+    if (stepStatus === "approved") {
+      label = `Approved${step.comment ? ` - "${step.comment}"` : ""}`;
+    } else if (stepStatus === "rejected") {
+      label = `Rejected - "${step.comment || "No reason given"}"`;
+    } else if (normalizedExpense === "approved") {
+      label = "Not required — approval threshold already met";
+    } else if (normalizedExpense === "rejected") {
+      label = "Skipped — claim rejected at an earlier step";
+    }
+
+    return {
+      step: step.sequence,
+      role: step.approver_name || `Approver ${step.sequence}`,
+      name: label,
+      description: step.acted_at ? formatDate(step.acted_at) : null,
+      status: stepStatus.toUpperCase(),
+    };
+  });
+}
+
+function getClaimStatusMeta(expense) {
+  const rawStatus = String(expense.status || "pending").toLowerCase();
+  const steps = Array.isArray(expense.approval_steps)
+    ? expense.approval_steps
+    : [];
+  const totalSteps = steps.length;
+  const approvedSteps = steps.filter(
+    (s) => String(s.status || "").toLowerCase() === "approved",
+  ).length;
+
+  if (rawStatus === "approved") {
+    const payout = String(expense.payout_status || "unpaid").toLowerCase();
+    const payoutText =
+      payout === "paid"
+        ? `Paid${expense.payout_reference ? ` · #${expense.payout_reference}` : ""}`
+        : payout === "scheduled"
+          ? "Payout scheduled"
+          : totalSteps > 1 && approvedSteps < totalSteps
+            ? `Threshold met (${approvedSteps} of ${totalSteps})`
+            : "Awaiting payout";
+
+    return {
+      label: payout === "paid" ? "Paid" : "Approved",
+      pillClass:
+        payout === "paid"
+          ? "bg-teal-50 text-teal-700 border border-teal-200"
+          : "bg-emerald-50 text-emerald-700 border border-emerald-200",
+      subtext: payoutText,
+    };
+  }
+  if (rawStatus === "rejected") {
+    return {
+      label: "Rejected",
+      pillClass: "bg-rose-50 text-rose-700 border border-rose-200",
+      subtext: null,
+    };
+  }
+  if (approvedSteps > 0 && totalSteps > 0) {
+    return {
+      label: `Partially approved (${approvedSteps}/${totalSteps})`,
+      pillClass: "bg-blue-50 text-blue-700 border border-blue-200",
+      subtext: "Awaiting remaining approvers",
+    };
+  }
+  return {
+    label: "Pending review",
+    pillClass: "bg-amber-50 text-amber-700 border border-amber-200",
+    subtext: totalSteps > 0 ? `0 of ${totalSteps} approvals` : null,
+  };
 }
 
 export default function MyApprovalsPage() {
@@ -192,6 +253,8 @@ export default function MyApprovalsPage() {
           );
           const currency =
             expense.base_currency || expense.currency || "USD";
+          const statusMeta = getClaimStatusMeta(expense);
+          const expenseStatus = String(expense.status || "pending").toLowerCase();
 
           return (
             <div
@@ -204,24 +267,35 @@ export default function MyApprovalsPage() {
               }`}
             >
               <button
+                type="button"
+                aria-expanded={isExpanded}
                 onClick={() => toggleExpand(expense.id)}
-                className="w-full flex items-center justify-between px-6 py-4 hover:bg-surface-50 transition-colors"
+                className="w-full flex items-center justify-between gap-4 px-6 py-4 hover:bg-surface-50 transition-colors"
               >
-                <div className="text-left">
-                  <p className="font-manrope font-semibold text-sm text-forest-900">
+                <div className="text-left min-w-0">
+                  <p className="font-manrope font-semibold text-sm text-forest-900 truncate">
                     {expense.vendor || expense.description || "Expense"}
                   </p>
-                  <p className="text-xs text-surface-500 mt-0.5">
+                  <p className="text-xs text-surface-500 mt-0.5 tabular-nums">
                     {formatDate(expense.submitted_at)} • {currency}{" "}
                     {amount.toLocaleString("en-US", {
                       minimumFractionDigits: 2,
                     })}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                    {String(expense.status || "pending").replace(/_/g, " ")}
-                  </span>
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="text-right">
+                    <span
+                      className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums ${statusMeta.pillClass}`}
+                    >
+                      {statusMeta.label}
+                    </span>
+                    {statusMeta.subtext && (
+                      <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                        {statusMeta.subtext}
+                      </p>
+                    )}
+                  </div>
                   {isExpanded ? (
                     <ChevronUp className="w-4 h-4 text-surface-400" />
                   ) : (
@@ -242,11 +316,22 @@ export default function MyApprovalsPage() {
                   )}
                   {detail && !detail.error && (
                     <>
-                      <p className="text-xs font-bold uppercase tracking-wider text-surface-500 mb-4">
-                        {detail.approvedCount} of {detail.totalSteps} approvals
-                      </p>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <p className="text-xs font-semibold text-slate-600 tabular-nums">
+                          {expenseStatus === "approved" &&
+                          detail.approvedCount < detail.totalSteps
+                            ? `Fully approved — threshold met (${detail.approvedCount} of ${detail.totalSteps} approvers)`
+                            : expenseStatus === "approved"
+                              ? `Fully approved (${detail.approvedCount} of ${detail.totalSteps} approvals)`
+                              : expenseStatus === "rejected"
+                                ? `Claim rejected (${detail.approvedCount} of ${detail.totalSteps} approved before rejection)`
+                                : detail.approvedCount > 0
+                                  ? `Partially approved — ${detail.approvedCount} of ${detail.totalSteps} approvals complete`
+                                  : `Awaiting first approval (0 of ${detail.totalSteps})`}
+                        </p>
+                      </div>
                       <ApprovalStepper
-                        steps={toFullSteps(detail.timeline)}
+                        steps={toFullSteps(detail.timeline, expenseStatus)}
                         variant="full"
                       />
                     </>
