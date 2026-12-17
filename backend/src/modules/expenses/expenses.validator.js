@@ -63,3 +63,23 @@ export const listExpensesQuerySchema = z.object({
     status: z.enum(["pending", "approved", "rejected"]).optional(),
   }),
 });
+
+export const payExpenseSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+  body: z.object({
+    payout_status: z.enum(["scheduled", "paid"]).default("paid"),
+    payout_reference: z.string().trim().max(120).nullable().optional(),
+    paid_at: z.string().nullable().optional(),
+  }),
+});
+
+export const batchPaySchema = z.object({
+  body: z.object({
+    expense_ids: z.array(z.string().uuid()).min(1),
+    payout_status: z.enum(["scheduled", "paid"]).default("paid"),
+    payout_reference: z.string().trim().max(120).nullable().optional(),
+    paid_at: z.string().nullable().optional(),
+  }),
+});
