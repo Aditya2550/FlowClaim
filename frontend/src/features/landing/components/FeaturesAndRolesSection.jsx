@@ -107,7 +107,7 @@ export default function FeaturesAndRolesSection({
                       </li>
                       <li className="flex items-center gap-2 text-forest-800">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        Automated Draft Prefill
+                        Cloud Receipt Storage &amp; Approver Preview
                       </li>
                     </ul>
                   </div>
