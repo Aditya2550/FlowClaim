@@ -54,9 +54,11 @@ Socket.io pushes real-time updates on every approval-chain transition: the next 
 
 ## Key Features
 
-- **Configurable approval workflows** - admins choose and tune the routing strategy per company without a deploy.
+- **AI receipt OCR & persistent storage** - extracts vendor, amount, currency, date, GST, and invoice details from JPEG, PNG, WEBP, or PDF receipts, persists files to Supabase Storage (with local `/uploads/receipts` fallback), and renders side-by-side receipt previews for approvers.
+- **Configurable approval workflows** - admins choose and reorder sequential, percentage-based, or hybrid escalation rules per company without a deploy.
 - **Strict RBAC** - employee, manager, finance, director, cfo, and admin roles are enforced at both the route and query level, including tenant isolation on analytics data.
-- **Real-time updates** - approvers and submitters see status changes instantly, no polling.
+- **Live analytics & CSV audit exports** - interactive spend-by-category, approval rate, risk trend, SLA turnaround, and spend velocity dashboards with filtered Excel-compatible CSV exports.
+- **Real-time updates** - approvers and submitters see status changes, deep-linked notifications, and queue updates instantly via Socket.io, no polling.
 - **Schema-validated input** - request bodies are validated upstream via Zod, keeping controllers focused on business logic.
 - **Full approval audit trail** - every step of an expense's approval history is queryable, including who acted, when, and with what comment.
 
