@@ -501,3 +501,113 @@ export async function getExpenseApprovalStatus(req, res) {
     return fail(res, 500, error.message || "Failed to fetch approval status");
   }
 }
+
+export async function listPayouts(req, res) {
+  try {
+    const role = String(req.user.role || "").toLowerCase();
+    if (!["finance", "admin"].includes(role)) {
+      return fail(res, 403, "Only finance or admin can view payouts");
+    }
+
+    const payoutStatus = req.query.payout_status
+      ? String(req.query.payout_status).toLowerCase()
+      : "all";
+    if (!["all", "unpaid", "scheduled", "paid"].includes(payoutStatus)) {
+      return fail(res, 400, "Invalid payout_status filter");
+    }
+
+    const rows = await expensesModel.listPayouts({
+      companyId: req.user.companyId,
+      payoutStatus,
+    });
+    return ok(res, 200, rows);
+  } catch (error) {
+    return fail(res, 500, error.message || "Failed to fetch payouts");
+  }
+}
+
+async function notifyPayoutUpdates(expenses, payoutStatus, payoutReference) {
+  for (const exp of expenses) {
+    const amount = Number(exp.converted_amount || exp.amount || 0).toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    const currency = exp.base_currency || exp.currency || "";
+    const refPart = payoutReference ? ` · Ref #${payoutReference}` : "";
+
+    await safeNotify({
+      userId: exp.user_id,
+      title: payoutStatus === "paid" ? "Reimbursement paid" : "Reimbursement scheduled",
+      body:
+        payoutStatus === "paid"
+          ? `Your ${currency} ${amount} claim was paid${refPart}.`
+          : `Your ${currency} ${amount} claim is scheduled for payout${refPart}.`,
+      expenseId: exp.id,
+      type: "expense_approved",
+    });
+  }
+}
+
+export async function payExpense(req, res) {
+  try {
+    const role = String(req.user.role || "").toLowerCase();
+    if (!["finance", "admin"].includes(role)) {
+      return fail(res, 403, "Only finance or admin can record payouts");
+    }
+
+    const { id } = req.params;
+    const { payout_status = "paid", payout_reference = null, paid_at = null } = req.body || {};
+
+    const updated = await expensesModel.markExpensesPayout({
+      expenseIds: [id],
+      companyId: req.user.companyId,
+      payoutStatus: payout_status,
+      payoutReference: payout_reference,
+      paidAt: paid_at,
+      paidBy: req.user.userId,
+    });
+
+    if (!updated.length) {
+      return fail(res, 404, "Approved expense not found");
+    }
+
+    await notifyPayoutUpdates(updated, payout_status, payout_reference);
+    return ok(res, 200, updated[0]);
+  } catch (error) {
+    return fail(res, 500, error.message || "Failed to update payout");
+  }
+}
+
+export async function batchPayExpenses(req, res) {
+  try {
+    const role = String(req.user.role || "").toLowerCase();
+    if (!["finance", "admin"].includes(role)) {
+      return fail(res, 403, "Only finance or admin can record payouts");
+    }
+
+    const {
+      expense_ids = [],
+      payout_status = "paid",
+      payout_reference = null,
+      paid_at = null,
+    } = req.body || {};
+
+    const updated = await expensesModel.markExpensesPayout({
+      expenseIds: expense_ids,
+      companyId: req.user.companyId,
+      payoutStatus: payout_status,
+      payoutReference: payout_reference,
+      paidAt: paid_at,
+      paidBy: req.user.userId,
+    });
+
+    if (!updated.length) {
+      return fail(res, 404, "No approved expenses found to update");
+    }
+
+    await notifyPayoutUpdates(updated, payout_status, payout_reference);
+    return ok(res, 200, { count: updated.length, expenses: updated });
+  } catch (error) {
+    return fail(res, 500, error.message || "Failed to process batch payout");
+  }
+}

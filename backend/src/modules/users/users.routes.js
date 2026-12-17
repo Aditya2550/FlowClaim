@@ -1,11 +1,20 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
-import { authorizeRole } from "../../middleware/authorizeRole.js";
-import { listUsers, switchRole } from "./users.controller.js";
+import { authorize } from "../../middleware/authorize.js";
+import {
+  createUser,
+  listUsers,
+  switchRole,
+  updateUser,
+} from "./users.controller.js";
 
 const router = Router();
 router.use(authenticate);
-router.get("/", authorizeRole("ADMIN"), listUsers);
-router.patch("/:id/role", authorizeRole("ADMIN"), switchRole);
+router.use(authorize("admin"));
+
+router.get("/", listUsers);
+router.post("/", createUser);
+router.patch("/:id", updateUser);
+router.patch("/:id/role", switchRole);
 
 export default router;

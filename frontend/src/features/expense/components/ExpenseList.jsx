@@ -285,9 +285,22 @@ export default function ExpenseList({ refreshKey = 0 }) {
                     {/* Mini Stepper */}
                     <div className="flex items-center gap-3">
                       <ApprovalStepper steps={stepper} variant="mini" />
-                      <span className="text-xs font-medium text-surface-500 capitalize">
-                        {String(expense.status || "pending").replace(/_/g, " ")}
-                      </span>
+                      <div>
+                        <span className="text-xs font-medium text-surface-500 capitalize block">
+                          {expense.status === "approved" &&
+                          expense.payout_status === "paid"
+                            ? "Paid"
+                            : expense.status === "approved" &&
+                                expense.payout_status === "scheduled"
+                              ? "Scheduled"
+                              : String(expense.status || "pending").replace(/_/g, " ")}
+                        </span>
+                        {expense.payout_reference && (
+                          <span className="text-[11px] font-mono text-slate-400">
+                            #{expense.payout_reference}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Amount */}

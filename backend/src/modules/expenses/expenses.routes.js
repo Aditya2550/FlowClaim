@@ -6,14 +6,19 @@ import {
   createExpenseSchema,
   approveRejectSchema,
   listExpensesQuerySchema,
+  payExpenseSchema,
+  batchPaySchema,
 } from "./expenses.validator.js";
 import {
   approveExpense,
+  batchPayExpenses,
   createExpense,
   getExpenseApprovalStatus,
   listExpenses,
+  listPayouts,
   listPendingForApprover,
   parseReceipt,
+  payExpense,
   rejectExpense,
   uploadReceipt,
   uploadReceiptMiddleware,
@@ -47,6 +52,23 @@ router.get(
   "/pending",
   authorize("manager", "admin", "director", "finance"),
   listPendingForApprover,
+);
+router.get(
+  "/payouts",
+  authorize("finance", "admin"),
+  listPayouts,
+);
+router.patch(
+  "/payouts/batch",
+  authorize("finance", "admin"),
+  validateRequest(batchPaySchema),
+  batchPayExpenses,
+);
+router.patch(
+  "/:id/pay",
+  authorize("finance", "admin"),
+  validateRequest(payExpenseSchema),
+  payExpense,
 );
 router.get(
   "/:id/approval-status",

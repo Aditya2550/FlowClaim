@@ -1,11 +1,111 @@
-﻿import { query } from "../../config/db.js";
-import { userQueries } from "../../db/queries/users/users.queries.js";
+import { query } from "../../config/db.js";
+
+let departmentEnsured = false;
+
+async function ensureDepartmentColumn() {
+  if (departmentEnsured) return;
+  await query("ALTER TABLE users ADD COLUMN IF NOT EXISTS department TEXT");
+  departmentEnsured = true;
+}
 
 export const usersModel = {
-  list() {
-    return query(userQueries.listUsers);
+  async listByCompany(companyId) {
+    await ensureDepartmentColumn();
+    return query(
+      `SELECT
+         u.id,
+         u.company_id,
+         u.name,
+         u.email,
+         u.role,
+         u.department,
+         u.manager_id,
+         m.name AS manager_name,
+         COALESCE(u.is_active, TRUE) AS is_active,
+         u.created_at,
+         (SELECT COUNT(*)::int FROM expenses e WHERE e.user_id = u.id) AS expense_count
+       FROM users u
+       LEFT JOIN users m ON m.id = u.manager_id
+       WHERE u.company_id = $1
+       ORDER BY u.is_active DESC, u.created_at ASC`,
+      [companyId],
+    );
   },
-  updateRole(role, id) {
-    return query(userQueries.updateRole, [role, id]);
-  }
+
+  async findByIdInCompany(id, companyId) {
+    await ensureDepartmentColumn();
+    const res = await query(
+      `SELECT id, company_id, name, email, role, department, manager_id, COALESCE(is_active, TRUE) AS is_active
+       FROM users
+       WHERE id = $1 AND company_id = $2`,
+      [id, companyId],
+    );
+    return res.rows[0] || null;
+  },
+
+  async findByEmail(email) {
+    const res = await query(
+      "SELECT id, email FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
+      [email],
+    );
+    return res.rows[0] || null;
+  },
+
+  async createUser({
+    companyId,
+    name,
+    email,
+    passwordHash,
+    role,
+    department = null,
+    managerId = null,
+  }) {
+    await ensureDepartmentColumn();
+    const res = await query(
+      `INSERT INTO users (company_id, name, email, password_hash, role, department, manager_id, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)
+       RETURNING id, company_id, name, email, role, department, manager_id, is_active, created_at`,
+      [companyId, name, email, passwordHash, role, department || null, managerId || null],
+    );
+    return res.rows[0];
+  },
+
+  async updateUser(id, companyId, { name, role, department, managerId, isActive }) {
+    await ensureDepartmentColumn();
+    const res = await query(
+      `UPDATE users
+       SET
+         name = COALESCE($3, name),
+         role = COALESCE($4, role),
+         department = CASE WHEN $5::boolean THEN $6 ELSE department END,
+         manager_id = CASE WHEN $7::boolean THEN $8::uuid ELSE manager_id END,
+         is_active = COALESCE($9, is_active)
+       WHERE id = $1 AND company_id = $2
+       RETURNING id, company_id, name, email, role, department, manager_id, is_active, created_at`,
+      [
+        id,
+        companyId,
+        name ?? null,
+        role ?? null,
+        department !== undefined,
+        department || null,
+        managerId !== undefined,
+        managerId || null,
+        typeof isActive === "boolean" ? isActive : null,
+      ],
+    );
+    return res.rows[0] || null;
+  },
+
+  async updateRole(role, id, companyId) {
+    await ensureDepartmentColumn();
+    const res = await query(
+      `UPDATE users
+       SET role = $1
+       WHERE id = $2 AND company_id = $3
+       RETURNING id, company_id, name, email, role, department, manager_id, is_active, created_at`,
+      [role, id, companyId],
+    );
+    return res.rows[0] || null;
+  },
 };

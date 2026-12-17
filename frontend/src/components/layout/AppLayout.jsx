@@ -15,6 +15,8 @@ import {
   Plus,
   Receipt,
   ShieldCheck,
+  Users,
+  Wallet,
   X,
 } from "lucide-react";
 
@@ -40,9 +42,21 @@ const NAV_ITEMS = [
     roles: ["admin", "manager", "finance", "director"],
   },
   {
+    path: "/payouts",
+    label: "Payouts",
+    icon: Wallet,
+    roles: ["finance", "admin"],
+  },
+  {
     path: "/admin",
     label: "Approval rules",
     icon: ShieldCheck,
+    roles: ["admin"],
+  },
+  {
+    path: "/users",
+    label: "Team & users",
+    icon: Users,
     roles: ["admin"],
   },
   {
@@ -61,7 +75,9 @@ const ROUTE_TITLES = {
   "/expenses": "My expenses",
   "/employee": "My expenses",
   "/analytics": "Analytics",
+  "/payouts": "Finance payouts",
   "/admin": "Approval rules",
+  "/users": "Team & users",
   "/my-approvals": "My approvals",
 };
 

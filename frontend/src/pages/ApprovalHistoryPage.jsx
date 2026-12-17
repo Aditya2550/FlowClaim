@@ -42,19 +42,29 @@ function formatDateTime(value) {
   });
 }
 
-function toFullSteps(timeline = []) {
-  return timeline.map((step) => ({
-    step: step.sequence,
-    role: step.approver_name || `Approver ${step.sequence}`,
-    name:
-      step.status === "approved"
-        ? `Approved${step.comment ? ` - "${step.comment}"` : ""}`
-        : step.status === "rejected"
-          ? `Rejected - "${step.comment || "No reason given"}"`
-          : "Awaiting decision",
-    description: step.acted_at ? formatDateTime(step.acted_at) : null,
-    status: String(step.status || "pending").toUpperCase(),
-  }));
+function toFullSteps(timeline = [], expenseStatus = "approved") {
+  const normalizedExpense = String(expenseStatus || "approved").toLowerCase();
+  return timeline.map((step) => {
+    const stepStatus = String(step.status || "pending").toLowerCase();
+    let label = "Awaiting decision";
+    if (stepStatus === "approved") {
+      label = `Approved${step.comment ? ` - "${step.comment}"` : ""}`;
+    } else if (stepStatus === "rejected") {
+      label = `Rejected - "${step.comment || "No reason given"}"`;
+    } else if (normalizedExpense === "approved") {
+      label = "Not required — approval threshold already met";
+    } else if (normalizedExpense === "rejected") {
+      label = "Skipped — claim rejected at an earlier step";
+    }
+
+    return {
+      step: step.sequence,
+      role: step.approver_name || `Approver ${step.sequence}`,
+      name: label,
+      description: step.acted_at ? formatDateTime(step.acted_at) : null,
+      status: stepStatus.toUpperCase(),
+    };
+  });
 }
 
 const CATEGORY_STYLES = {
@@ -242,7 +252,8 @@ export default function ApprovalHistoryPage() {
             </span>
           </div>
           <p className="text-sm text-surface-500 mt-1">
-            Review past approval decisions, audit timelines, and reviewer notes across your organization.
+            Review past approval decisions, audit timelines, and reviewer notes
+            across your organization.
           </p>
         </div>
 
@@ -460,8 +471,7 @@ export default function ApprovalHistoryPage() {
             const amount = Number(
               expense.converted_amount || expense.amount || 0,
             );
-            const currency =
-              expense.base_currency || expense.currency || "USD";
+            const currency = expense.base_currency || expense.currency || "USD";
             const originalAmount = Number(expense.amount || 0);
             const originalCurrency = expense.currency || "USD";
             const isDifferentCurrency =
@@ -505,7 +515,9 @@ export default function ApprovalHistoryPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 mb-0.5">
                         <span className="font-manrope font-bold text-sm text-forest-900 truncate">
-                          {expense.vendor || expense.description || "Expense Claim"}
+                          {expense.vendor ||
+                            expense.description ||
+                            "Expense Claim"}
                         </span>
                         <span
                           className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${catClass}`}
@@ -587,7 +599,10 @@ export default function ApprovalHistoryPage() {
                         )}
                         {expense.invoice_number && (
                           <span className="text-xs text-surface-500">
-                            Invoice: <span className="font-mono">{expense.invoice_number}</span>
+                            Invoice:{" "}
+                            <span className="font-mono">
+                              {expense.invoice_number}
+                            </span>
                           </span>
                         )}
                       </div>
@@ -601,13 +616,15 @@ export default function ApprovalHistoryPage() {
                     )}
 
                     {detail?.error && (
-                      <p className="text-sm text-red-600 py-2">{detail.error}</p>
+                      <p className="text-sm text-red-600 py-2">
+                        {detail.error}
+                      </p>
                     )}
 
                     {detail && !detail.error && (
                       <div className="pt-2">
                         <ApprovalStepper
-                          steps={toFullSteps(detail.timeline)}
+                          steps={toFullSteps(detail.timeline, expense.status)}
                           variant="full"
                         />
                       </div>
