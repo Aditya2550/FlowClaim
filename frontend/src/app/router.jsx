@@ -14,6 +14,8 @@ import NotFoundPage from "../pages/NotFoundPage.jsx";
 import UnauthorizedPage from "../pages/UnauthorizedPage.jsx";
 import MyApprovalsPage from "../pages/MyApprovalsPage.jsx";
 import ApprovalHistoryPage from "../pages/ApprovalHistoryPage.jsx";
+import UsersManagementPage from "../pages/UsersManagementPage.jsx";
+import PayoutsPage from "../pages/PayoutsPage.jsx";
 
 function RoleHomeRedirect() {
   const { user } = useAuth();
@@ -52,6 +54,22 @@ export function AppRouter() {
           element={
             <ProtectedRoute allowedRoles={["admin"]}>
               <AdminPanelPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/users"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <UsersManagementPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/payouts"
+          element={
+            <ProtectedRoute allowedRoles={["finance", "admin"]}>
+              <PayoutsPage />
             </ProtectedRoute>
           }
         />
