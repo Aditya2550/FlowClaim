@@ -1,5 +1,19 @@
 import { pool } from "../../config/db.js";
 
+let payoutColumnsEnsured = false;
+
+async function ensurePayoutColumns(client = pool) {
+  if (payoutColumnsEnsured) return;
+  await client.query(`
+    ALTER TABLE expenses
+      ADD COLUMN IF NOT EXISTS payout_status VARCHAR(20) NOT NULL DEFAULT 'unpaid',
+      ADD COLUMN IF NOT EXISTS payout_reference TEXT,
+      ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS paid_by UUID REFERENCES users(id) ON DELETE SET NULL
+  `);
+  payoutColumnsEnsured = true;
+}
+
 export const expensesModel = {
   async findCompanyBaseCurrency(companyId, client = pool) {
     const result = await client.query(
@@ -253,5 +267,70 @@ export const expensesModel = {
       [expenseId, companyId],
     );
     return result.rows[0] || null;
+  },
+
+  async listPayouts({ companyId, payoutStatus }, client = pool) {
+    await ensurePayoutColumns(client);
+    const params = [companyId];
+    let filterSql = "";
+    if (payoutStatus && payoutStatus !== "all") {
+      params.push(payoutStatus);
+      filterSql = `AND COALESCE(e.payout_status, 'unpaid') = $${params.length}`;
+    }
+
+    const result = await client.query(
+      `SELECT
+         e.*,
+         u.name AS employee_name,
+         u.email AS employee_email,
+         u.department AS employee_department,
+         p.name AS paid_by_name
+       FROM expenses e
+       LEFT JOIN users u ON u.id = e.user_id
+       LEFT JOIN users p ON p.id = e.paid_by
+       WHERE e.company_id = $1
+         AND e.status = 'approved'
+         ${filterSql}
+       ORDER BY
+         CASE COALESCE(e.payout_status, 'unpaid')
+           WHEN 'unpaid' THEN 1
+           WHEN 'scheduled' THEN 2
+           ELSE 3
+         END,
+         e.submitted_at DESC`,
+      params,
+    );
+    return result.rows;
+  },
+
+  async markExpensesPayout(
+    { expenseIds, companyId, payoutStatus, payoutReference, paidAt, paidBy },
+    client = pool,
+  ) {
+    await ensurePayoutColumns(client);
+    const isPaid = payoutStatus === "paid";
+    const result = await client.query(
+      `UPDATE expenses
+       SET
+         payout_status = $3,
+         payout_reference = COALESCE($4, payout_reference),
+         paid_at = CASE WHEN $5::boolean THEN COALESCE($6::timestamptz, NOW()) ELSE NULL END,
+         paid_by = CASE WHEN $5::boolean THEN $7::uuid ELSE NULL END,
+         updated_at = NOW()
+       WHERE id = ANY($1::uuid[])
+         AND company_id = $2
+         AND status = 'approved'
+       RETURNING *`,
+      [
+        expenseIds,
+        companyId,
+        payoutStatus,
+        payoutReference || null,
+        isPaid,
+        paidAt || null,
+        paidBy || null,
+      ],
+    );
+    return result.rows;
   },
 };
