@@ -73,11 +73,27 @@ export const createUser = asyncHandler(async (req, res) => {
 
 export const updateUser = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { name, role, department, manager_id, is_active } = req.body || {};
+  const { name, email, password, role, department, manager_id, is_active } = req.body || {};
 
   const target = await usersModel.findByIdInCompany(id, req.user.companyId);
   if (!target) {
     return res.status(404).json({ success: false, error: "User not found" });
+  }
+
+  let normalizedEmail;
+  if (email !== undefined) {
+    normalizedEmail = String(email).trim().toLowerCase();
+    if (!normalizedEmail || !normalizedEmail.includes("@")) {
+      return res.status(400).json({ success: false, error: "A valid email address is required" });
+    }
+    if (normalizedEmail !== String(target.email).toLowerCase()) {
+      const existing = await usersModel.findByEmail(normalizedEmail);
+      if (existing && existing.id !== id) {
+        return res
+          .status(409)
+          .json({ success: false, error: "A user with this email already exists" });
+      }
+    }
   }
 
   let normalizedRole;
@@ -113,8 +129,20 @@ export const updateUser = asyncHandler(async (req, res) => {
     }
   }
 
+  let passwordHash;
+  if (password !== undefined && String(password).trim() !== "") {
+    if (String(password).trim().length < 6) {
+      return res
+        .status(400)
+        .json({ success: false, error: "Password must be at least 6 characters" });
+    }
+    passwordHash = await bcrypt.hash(String(password).trim(), 10);
+  }
+
   const updated = await usersModel.updateUser(id, req.user.companyId, {
     name: name !== undefined ? String(name).trim() : undefined,
+    email: normalizedEmail,
+    passwordHash,
     role: normalizedRole,
     department: department !== undefined ? (department ? String(department).trim() : null) : undefined,
     managerId: manager_id !== undefined ? manager_id || null : undefined,

@@ -41,6 +41,15 @@ const DEPARTMENT_SUGGESTIONS = [
   "Human Resources",
 ];
 
+const ROLE_RANK = {
+  admin: 1,
+  cfo: 2,
+  director: 3,
+  finance: 4,
+  manager: 5,
+  employee: 6,
+};
+
 const ROLE_BADGE_CLASS = {
   admin: "bg-forest-50 text-forest-700 border border-forest-200",
   cfo: "bg-indigo-50 text-indigo-700 border border-indigo-200",
@@ -73,6 +82,7 @@ export default function UsersManagementPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("hierarchy"); // "hierarchy" | "department" | "name" | "claims"
 
   // Invite modal
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -93,6 +103,8 @@ export default function UsersManagementPage() {
   const [editTarget, setEditTarget] = useState(null);
   const [editForm, setEditForm] = useState({
     name: "",
+    email: "",
+    password: "",
     role: "employee",
     department: "",
     manager_id: "",
@@ -135,7 +147,7 @@ export default function UsersManagementPage() {
   }, [users]);
 
   const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
+    const filtered = users.filter((u) => {
       if (roleFilter !== "all" && String(u.role).toLowerCase() !== roleFilter) {
         return false;
       }
@@ -152,7 +164,44 @@ export default function UsersManagementPage() {
       }
       return true;
     });
-  }, [users, roleFilter, statusFilter, searchQuery]);
+
+    return [...filtered].sort((a, b) => {
+      // Always keep active users above deactivated users
+      const activeA = a.is_active !== false ? 0 : 1;
+      const activeB = b.is_active !== false ? 0 : 1;
+      if (activeA !== activeB) return activeA - activeB;
+
+      const nameA = String(a.name || "");
+      const nameB = String(b.name || "");
+      const deptA = String(a.department || "zzz");
+      const deptB = String(b.department || "zzz");
+      const rankA = ROLE_RANK[String(a.role || "").toLowerCase()] ?? 99;
+      const rankB = ROLE_RANK[String(b.role || "").toLowerCase()] ?? 99;
+
+      if (sortBy === "department") {
+        const deptCmp = deptA.localeCompare(deptB);
+        if (deptCmp !== 0) return deptCmp;
+        if (rankA !== rankB) return rankA - rankB;
+        return nameA.localeCompare(nameB);
+      }
+
+      if (sortBy === "name") {
+        return nameA.localeCompare(nameB);
+      }
+
+      if (sortBy === "claims") {
+        const diff = Number(b.expense_count || 0) - Number(a.expense_count || 0);
+        if (diff !== 0) return diff;
+        return nameA.localeCompare(nameB);
+      }
+
+      // Default: Hierarchy (Role seniority -> Department -> Name)
+      if (rankA !== rankB) return rankA - rankB;
+      const deptCmp = deptA.localeCompare(deptB);
+      if (deptCmp !== 0) return deptCmp;
+      return nameA.localeCompare(nameB);
+    });
+  }, [users, roleFilter, statusFilter, searchQuery, sortBy]);
 
   async function handleInviteSubmit(e) {
     e.preventDefault();
@@ -211,6 +260,8 @@ export default function UsersManagementPage() {
     setEditError("");
     setEditForm({
       name: target.name || "",
+      email: target.email || "",
+      password: "",
       role: String(target.role || "employee").toLowerCase(),
       department: target.department || "",
       manager_id: target.manager_id || "",
@@ -225,6 +276,8 @@ export default function UsersManagementPage() {
     try {
       await updateUser(editTarget.id, {
         name: editForm.name.trim(),
+        email: editForm.email.trim(),
+        ...(editForm.password.trim() ? { password: editForm.password.trim() } : {}),
         role: editForm.role,
         department: editForm.department.trim() || null,
         manager_id: editForm.manager_id || null,
@@ -383,6 +436,18 @@ export default function UsersManagementPage() {
           <option value="all">All statuses</option>
           <option value="active">Active</option>
           <option value="inactive">Deactivated</option>
+        </select>
+
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          aria-label="Sort team members"
+          className="bg-surface-100 rounded-xl px-3 py-2 text-xs font-medium text-forest-900 outline-none"
+        >
+          <option value="hierarchy">Sort: Hierarchy (Role)</option>
+          <option value="department">Sort: Department</option>
+          <option value="name">Sort: Name (A–Z)</option>
+          <option value="claims">Sort: Most Claims</option>
         </select>
       </div>
 
@@ -760,17 +825,33 @@ export default function UsersManagementPage() {
             </div>
           )}
 
-          <div>
-            <label htmlFor="edit-name" className="block text-xs font-medium text-forest-700 mb-1.5">
-              Full name
-            </label>
-            <input
-              id="edit-name"
-              required
-              value={editForm.name}
-              onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
-              className="w-full bg-surface-100 border border-surface-200 rounded-xl px-3.5 py-2 text-sm text-forest-900 outline-none focus:ring-2 focus:ring-forest-600"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="edit-name" className="block text-xs font-medium text-forest-700 mb-1.5">
+                Full name
+              </label>
+              <input
+                id="edit-name"
+                required
+                value={editForm.name}
+                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                className="w-full bg-surface-100 border border-surface-200 rounded-xl px-3.5 py-2 text-sm text-forest-900 outline-none focus:ring-2 focus:ring-forest-600"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="edit-email" className="block text-xs font-medium text-forest-700 mb-1.5">
+                Work email
+              </label>
+              <input
+                id="edit-email"
+                type="email"
+                required
+                value={editForm.email}
+                onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                className="w-full bg-surface-100 border border-surface-200 rounded-xl px-3.5 py-2 text-sm text-forest-900 outline-none focus:ring-2 focus:ring-forest-600"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -831,6 +912,22 @@ export default function UsersManagementPage() {
                   </option>
                 ))}
             </select>
+          </div>
+
+          <div>
+            <label htmlFor="edit-password" className="block text-xs font-medium text-forest-700 mb-1.5">
+              New password (leave blank to keep current)
+            </label>
+            <input
+              id="edit-password"
+              type="password"
+              value={editForm.password}
+              onChange={(e) =>
+                setEditForm((f) => ({ ...f, password: e.target.value }))
+              }
+              placeholder="Min. 6 characters"
+              className="w-full bg-surface-100 border border-surface-200 rounded-xl px-3.5 py-2 text-sm text-forest-900 outline-none focus:ring-2 focus:ring-forest-600"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">

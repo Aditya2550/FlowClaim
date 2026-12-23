@@ -70,22 +70,26 @@ export const usersModel = {
     return res.rows[0];
   },
 
-  async updateUser(id, companyId, { name, role, department, managerId, isActive }) {
+  async updateUser(id, companyId, { name, email, passwordHash, role, department, managerId, isActive }) {
     await ensureDepartmentColumn();
     const res = await query(
       `UPDATE users
        SET
          name = COALESCE($3, name),
-         role = COALESCE($4, role),
-         department = CASE WHEN $5::boolean THEN $6 ELSE department END,
-         manager_id = CASE WHEN $7::boolean THEN $8::uuid ELSE manager_id END,
-         is_active = COALESCE($9, is_active)
+         email = COALESCE($4, email),
+         password_hash = COALESCE($5, password_hash),
+         role = COALESCE($6, role),
+         department = CASE WHEN $7::boolean THEN $8 ELSE department END,
+         manager_id = CASE WHEN $9::boolean THEN $10::uuid ELSE manager_id END,
+         is_active = COALESCE($11, is_active)
        WHERE id = $1 AND company_id = $2
        RETURNING id, company_id, name, email, role, department, manager_id, is_active, created_at`,
       [
         id,
         companyId,
         name ?? null,
+        email ?? null,
+        passwordHash ?? null,
         role ?? null,
         department !== undefined,
         department || null,
