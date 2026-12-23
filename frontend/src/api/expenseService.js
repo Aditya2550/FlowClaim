@@ -20,6 +20,16 @@ export async function createExpense(payload) {
   return data?.data || data;
 }
 
+export async function updateExpense(id, payload) {
+  const { data } = await api.put(`/expenses/${id}`, payload);
+  return data?.data || data;
+}
+
+export async function resubmitExpense(id, payload = {}) {
+  const { data } = await api.post(`/expenses/${id}/resubmit`, payload);
+  return data?.data || data;
+}
+
 export async function approveExpense(id, payload = {}) {
   const { data } = await api.patch(`/expenses/${id}/approve`, payload);
   return data?.data || data;
