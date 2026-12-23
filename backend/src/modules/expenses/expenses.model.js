@@ -1,4 +1,5 @@
 import { pool } from "../../config/db.js";
+import { ensurePolicySupport } from "../../services/policyCheck.service.js";
 
 let payoutColumnsEnsured = false;
 
@@ -12,6 +13,29 @@ async function ensurePayoutColumns(client = pool) {
       ADD COLUMN IF NOT EXISTS paid_by UUID REFERENCES users(id) ON DELETE SET NULL
   `);
   payoutColumnsEnsured = true;
+}
+
+let draftSupportEnsured = false;
+
+export async function ensureDraftSupport(client = pool) {
+  if (draftSupportEnsured) return;
+  await client.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_enum
+        WHERE enumlabel = 'draft'
+          AND enumtypid = (SELECT oid FROM pg_type WHERE typname = 'expense_status')
+      ) THEN
+        ALTER TYPE expense_status ADD VALUE 'draft';
+      END IF;
+    END $$;
+  `);
+  await client.query(`
+    ALTER TABLE approval_steps
+      ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE
+  `);
+  draftSupportEnsured = true;
 }
 
 export const expensesModel = {
@@ -52,10 +76,12 @@ export const expensesModel = {
   },
 
   async insertExpense(payload, client = pool) {
+    await ensureDraftSupport(client);
+    await ensurePolicySupport(client);
     const result = await client.query(
       `INSERT INTO expenses
-     (user_id, company_id, amount, currency, converted_amount, base_currency, category, vendor, description, receipt_url, status, gst, invoice_number, payment_method, submitted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12, $13, COALESCE($14::timestamptz, NOW()))
+     (user_id, company_id, amount, currency, converted_amount, base_currency, category, vendor, description, receipt_url, status, gst, invoice_number, payment_method, submitted_at, policy_flags, duplicate_of, risk_level)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::timestamptz, NOW()), $16::jsonb, $17::uuid, $18)
      RETURNING *`,
       [
         payload.userId,
@@ -68,13 +94,81 @@ export const expensesModel = {
         payload.vendor,
         payload.description,
         payload.receiptUrl,
+        payload.status || "pending",
         payload.gst ?? null,
         payload.invoiceNumber ?? null,
         payload.paymentMethod ?? null,
         payload.submittedAt ?? null,
+        JSON.stringify(payload.policyFlags || []),
+        payload.duplicateOf || null,
+        payload.riskLevel || "LOW",
       ],
     );
     return result.rows[0];
+  },
+
+  async updateExpenseFields(expenseId, companyId, payload, client = pool) {
+    const result = await client.query(
+      `UPDATE expenses
+       SET
+         amount = COALESCE($3, amount),
+         currency = COALESCE($4, currency),
+         converted_amount = COALESCE($5, converted_amount),
+         base_currency = COALESCE($6, base_currency),
+         category = COALESCE($7, category),
+         vendor = CASE WHEN $8::boolean THEN $9 ELSE vendor END,
+         description = CASE WHEN $10::boolean THEN $11 ELSE description END,
+         receipt_url = CASE WHEN $12::boolean THEN $13 ELSE receipt_url END,
+         gst = CASE WHEN $14::boolean THEN $15 ELSE gst END,
+         invoice_number = CASE WHEN $16::boolean THEN $17 ELSE invoice_number END,
+         payment_method = CASE WHEN $18::boolean THEN $19 ELSE payment_method END,
+         submitted_at = COALESCE($20::timestamptz, submitted_at),
+         status = COALESCE($21, status),
+         policy_flags = COALESCE($22::jsonb, policy_flags),
+         duplicate_of = CASE WHEN $23::boolean THEN $24::uuid ELSE duplicate_of END,
+         risk_level = COALESCE($25, risk_level),
+         updated_at = NOW()
+       WHERE id = $1 AND company_id = $2
+       RETURNING *`,
+      [
+        expenseId,
+        companyId,
+        payload.amount ?? null,
+        payload.currency ?? null,
+        payload.convertedAmount ?? null,
+        payload.baseCurrency ?? null,
+        payload.category ?? null,
+        payload.vendor !== undefined,
+        payload.vendor || null,
+        payload.description !== undefined,
+        payload.description || null,
+        payload.receiptUrl !== undefined,
+        payload.receiptUrl || null,
+        payload.gst !== undefined,
+        payload.gst ?? null,
+        payload.invoiceNumber !== undefined,
+        payload.invoiceNumber || null,
+        payload.paymentMethod !== undefined,
+        payload.paymentMethod || null,
+        payload.submittedAt ?? null,
+        payload.status ?? null,
+        payload.policyFlags !== undefined
+          ? JSON.stringify(payload.policyFlags)
+          : null,
+        payload.duplicateOf !== undefined,
+        payload.duplicateOf || null,
+        payload.riskLevel ?? null,
+      ],
+    );
+    return result.rows[0] || null;
+  },
+
+  async archiveStepsForExpense(expenseId, client = pool) {
+    await ensureDraftSupport(client);
+    await client.query(
+      "UPDATE approval_steps SET is_archived = TRUE WHERE expense_id = $1 AND COALESCE(is_archived, FALSE) = FALSE",
+      [expenseId],
+    );
   },
 
   async insertApprovalStep({ expenseId, approverId, sequence }, client = pool) {
@@ -88,6 +182,7 @@ export const expensesModel = {
   },
 
   async getExpenseWithSteps(expenseId, client = pool) {
+    await ensureDraftSupport(client);
     const result = await client.query(
       `SELECT
          e.*,
@@ -110,6 +205,7 @@ export const expensesModel = {
          ) AS approval_steps
          FROM approval_steps s
          WHERE s.expense_id = e.id
+           AND COALESCE(s.is_archived, FALSE) = FALSE
        ) steps ON TRUE
        WHERE e.id = $1`,
       [expenseId],
@@ -118,6 +214,7 @@ export const expensesModel = {
   },
 
   async listExpenses({ userId, companyId, role, status }, client = pool) {
+    await ensureDraftSupport(client);
     const params = [];
     const where = [];
 
@@ -156,6 +253,7 @@ export const expensesModel = {
          ) AS approval_steps
          FROM approval_steps s
          WHERE s.expense_id = e.id
+           AND COALESCE(s.is_archived, FALSE) = FALSE
        ) steps ON TRUE
        ${whereSql}
        ORDER BY e.submitted_at DESC`,
@@ -165,6 +263,7 @@ export const expensesModel = {
   },
 
   async listPendingForApprover({ userId, companyId }, client = pool) {
+    await ensureDraftSupport(client);
     const result = await client.query(
       `SELECT
          e.*,
@@ -189,15 +288,18 @@ export const expensesModel = {
          ) AS approval_steps
          FROM approval_steps t
          WHERE t.expense_id = e.id
+           AND COALESCE(t.is_archived, FALSE) = FALSE
        ) steps ON TRUE
        WHERE e.company_id = $1
          AND e.status = 'pending'
          AND s.approver_id = $2
          AND s.status = 'pending'
+         AND COALESCE(s.is_archived, FALSE) = FALSE
          AND NOT EXISTS (
            SELECT 1
            FROM approval_steps prev
            WHERE prev.expense_id = s.expense_id
+             AND COALESCE(prev.is_archived, FALSE) = FALSE
              AND prev.sequence < s.sequence
              AND prev.status <> 'approved'
          )
