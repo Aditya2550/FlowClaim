@@ -8,6 +8,8 @@ import {
   listExpensesQuerySchema,
   payExpenseSchema,
   batchPaySchema,
+  updateExpenseSchema,
+  resubmitExpenseSchema,
 } from "./expenses.validator.js";
 import {
   approveExpense,
@@ -20,6 +22,8 @@ import {
   parseReceipt,
   payExpense,
   rejectExpense,
+  resubmitExpense,
+  updateExpense,
   uploadReceipt,
   uploadReceiptMiddleware,
 } from "./expenses.controller.js";
@@ -41,6 +45,18 @@ router.post(
   authorize("employee", "manager", "admin", "director", "finance"),
   validateRequest(createExpenseSchema),
   createExpense,
+);
+router.put(
+  "/:id",
+  authorize("employee", "manager", "admin", "director", "finance"),
+  validateRequest(updateExpenseSchema),
+  updateExpense,
+);
+router.post(
+  "/:id/resubmit",
+  authorize("employee", "manager", "admin", "director", "finance"),
+  validateRequest(resubmitExpenseSchema),
+  resubmitExpense,
 );
 router.get(
   "/",
