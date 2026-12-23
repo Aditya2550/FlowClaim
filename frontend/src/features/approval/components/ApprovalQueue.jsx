@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams, useNavigate } from "react-router-dom";
+import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { approveExpense, rejectExpense } from "../../../api/expenseService.js";
 import { getPending } from "../../../api/approvalService.js";
 import { useSocket } from "../../../hooks/useSocket.js";
@@ -367,19 +367,48 @@ export default function ApprovalQueue() {
                       </div>
                     </div>
 
-                    {/* Risk Level */}
-                    <div className="bg-gradient-to-r from-surface-50 to-white border border-surface-100 rounded-2xl p-4">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Sparkles className="w-3.5 h-3.5 text-forest-500" />
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
-                          Risk Level
-                        </p>
+                    {/* Risk Level & Policy Flags */}
+                    <div className="bg-gradient-to-r from-surface-50 to-white border border-surface-100 rounded-2xl p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="w-3.5 h-3.5 text-forest-500" />
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-surface-500">
+                            Risk &amp; Policy Check
+                          </p>
+                        </div>
+                        <span className={`text-xs font-bold ${riskColor}`}>
+                          {riskLevel} RISK
+                        </span>
                       </div>
-                      <p
-                        className={`text-sm leading-relaxed font-semibold ${riskColor}`}
-                      >
-                        {item.risk_level || "LOW"}
-                      </p>
+
+                      {Array.isArray(item.policy_flags) &&
+                      item.policy_flags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {item.policy_flags.map((flag, idx) => {
+                            const isDup = flag.code === "POSSIBLE_DUPLICATE";
+                            return isDup && flag.duplicate_id ? (
+                              <Link
+                                key={`${flag.code}-${idx}`}
+                                to={`/approval-history?expense=${flag.duplicate_id}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors"
+                              >
+                                {flag.label}
+                              </Link>
+                            ) : (
+                              <span
+                                key={`${flag.code}-${idx}`}
+                                className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200"
+                              >
+                                {flag.label}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-surface-500">
+                          No policy violations or duplicate matches detected
+                        </p>
+                      )}
                     </div>
                   </div>
 
