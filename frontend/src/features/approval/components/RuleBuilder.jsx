@@ -3,6 +3,7 @@ import ApprovalStepper from "./ApprovalStepper.jsx";
 import Button from "../../../components/ui/Button.jsx";
 import { SkeletonCard } from "../../../components/ui/Skeleton.jsx";
 import { getApprovalRules, saveApprovalRules } from "../../../api/approvalService.js";
+import { getCompanyPolicy, updateCompanyPolicy } from "../../../api/policyService.js";
 import { useAuthContext } from "../../../context/AuthContext.jsx";
 import { useNotifications } from "../../../context/NotificationContext.jsx";
 import {
@@ -76,10 +77,30 @@ export default function RuleBuilder() {
   const [defaultFlow, setDefaultFlow] = useState(["manager", "finance"]);
   const [hybridRoleToAdd, setHybridRoleToAdd] = useState(ROLE_OPTIONS[0]);
 
+  // Expense policy limits
+  const [policyCaps, setPolicyCaps] = useState({
+    Travel: 25000,
+    Food: 1500,
+    Office: 10000,
+    Other: 5000,
+  });
+  const [receiptThreshold, setReceiptThreshold] = useState(500);
+  const [policySaving, setPolicySaving] = useState(false);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
     setLoadError("");
+
+    getCompanyPolicy()
+      .then((pol) => {
+        if (!active || !pol) return;
+        if (pol.categoryCaps) setPolicyCaps(pol.categoryCaps);
+        if (pol.receiptRequiredAbove !== undefined) {
+          setReceiptThreshold(pol.receiptRequiredAbove);
+        }
+      })
+      .catch(() => {});
 
     getApprovalRules()
       .then((rule) => {
@@ -217,6 +238,28 @@ export default function RuleBuilder() {
       );
     } finally {
       setSaveLoading(false);
+    }
+  }
+
+  async function handleSavePolicy() {
+    setPolicySaving(true);
+    try {
+      await updateCompanyPolicy({
+        categoryCaps: policyCaps,
+        receiptRequiredAbove: Number(receiptThreshold || 0),
+      });
+      push({
+        type: "expense_success",
+        title: "Expense policy limits updated",
+      });
+    } catch (err) {
+      setSaveError(
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
+          "Failed to save policy limits",
+      );
+    } finally {
+      setPolicySaving(false);
     }
   }
 
@@ -568,6 +611,71 @@ export default function RuleBuilder() {
               </div>
             </div>
           )}
+
+          {/* Expense Policy Limits */}
+          <div className="bg-white rounded-2xl p-6 border border-surface-200 shadow-card space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-manrope font-bold text-lg text-forest-900 mb-1">
+                  Expense Policy Limits
+                </h2>
+                <p className="text-sm text-surface-500">
+                  Set per-category spending caps ({companyCurrency}) and mandatory receipt thresholds
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={policySaving}
+                onClick={handleSavePolicy}
+              >
+                Save Policy Limits
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {["Travel", "Food", "Office", "Other"].map((cat) => (
+                <div key={cat}>
+                  <label
+                    htmlFor={`cap-${cat}`}
+                    className="block text-xs font-medium text-forest-700 mb-1.5"
+                  >
+                    {cat} cap ({companyCurrency})
+                  </label>
+                  <input
+                    id={`cap-${cat}`}
+                    type="number"
+                    min={0}
+                    value={policyCaps[cat] ?? 0}
+                    onChange={(e) =>
+                      setPolicyCaps((prev) => ({
+                        ...prev,
+                        [cat]: Number(e.target.value),
+                      }))
+                    }
+                    className="w-full bg-surface-100 border border-surface-200 rounded-xl px-3.5 py-2 text-sm text-forest-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-forest-600"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="max-w-xs">
+              <label
+                htmlFor="receipt-threshold"
+                className="block text-xs font-medium text-forest-700 mb-1.5"
+              >
+                Receipt required above ({companyCurrency})
+              </label>
+              <input
+                id="receipt-threshold"
+                type="number"
+                min={0}
+                value={receiptThreshold}
+                onChange={(e) => setReceiptThreshold(Number(e.target.value))}
+                className="w-full bg-surface-100 border border-surface-200 rounded-xl px-3.5 py-2 text-sm text-forest-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-forest-600"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Right column: Live Preview */}
