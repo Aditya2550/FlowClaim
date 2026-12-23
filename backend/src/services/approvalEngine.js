@@ -93,10 +93,12 @@ async function getCurrentPendingStep(expenseId, client) {
          FROM approval_steps s
          WHERE s.expense_id = $1
              AND s.status = 'pending'
+             AND COALESCE(s.is_archived, FALSE) = FALSE
              AND NOT EXISTS (
                  SELECT 1
                  FROM approval_steps prev
                  WHERE prev.expense_id = s.expense_id
+                     AND COALESCE(prev.is_archived, FALSE) = FALSE
                      AND prev.sequence < s.sequence
                      AND prev.status <> 'approved'
              )
@@ -115,6 +117,7 @@ async function getStepForApprover(expenseId, approverId, client) {
          WHERE expense_id = $1
              AND approver_id = $2
              AND status = 'pending'
+             AND COALESCE(is_archived, FALSE) = FALSE
          LIMIT 1`,
     [expenseId, approverId],
   );
@@ -129,7 +132,8 @@ async function getVoteStats(expenseId, client) {
              COUNT(*) FILTER (WHERE status = 'approved')::int AS approved,
              COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected
          FROM approval_steps
-         WHERE expense_id = $1`,
+         WHERE expense_id = $1
+           AND COALESCE(is_archived, FALSE) = FALSE`,
     [expenseId],
   );
 
@@ -330,10 +334,12 @@ export async function getCurrentPendingApprover(expenseId, client) {
          JOIN approval_steps s ON s.approver_id = u.id
          WHERE s.expense_id = $1
              AND s.status = 'pending'
+             AND COALESCE(s.is_archived, FALSE) = FALSE
              AND NOT EXISTS (
                  SELECT 1
                  FROM approval_steps prev
                  WHERE prev.expense_id = s.expense_id
+                     AND COALESCE(prev.is_archived, FALSE) = FALSE
                      AND prev.sequence < s.sequence
                      AND prev.status <> 'approved'
              )
@@ -352,10 +358,12 @@ export async function getPendingApprovers(expenseId, client) {
          JOIN users u ON u.id = s.approver_id
          WHERE s.expense_id = $1
              AND s.status = 'pending'
+             AND COALESCE(s.is_archived, FALSE) = FALSE
              AND NOT EXISTS (
                  SELECT 1
                  FROM approval_steps prev
                  WHERE prev.expense_id = s.expense_id
+                     AND COALESCE(prev.is_archived, FALSE) = FALSE
                      AND prev.sequence < s.sequence
                      AND prev.status <> 'approved'
              )
@@ -380,6 +388,7 @@ export async function getApprovalTimeline(expenseId, client) {
          FROM approval_steps s
          JOIN users u ON u.id = s.approver_id
          WHERE s.expense_id = $1
+           AND COALESCE(s.is_archived, FALSE) = FALSE
          ORDER BY s.sequence ASC, u.created_at ASC`,
     [expenseId],
   );
