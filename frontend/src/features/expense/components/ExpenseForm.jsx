@@ -1,8 +1,21 @@
 import { useEffect, useRef, useMemo, useState } from "react";
-import { createExpense } from "../../../api/expenseService.js";
+import {
+  createExpense,
+  resubmitExpense,
+  updateExpense,
+} from "../../../api/expenseService.js";
 import { getCurrencies, getRates } from "../../../api/currencyService.js";
 import { scanReceipt, uploadReceiptFile } from "../../../api/ocrService.js";
-import { Upload, CalendarDays, FileSearch, FileText, X, ExternalLink } from "lucide-react";
+import { getCompanyPolicy } from "../../../api/policyService.js";
+import {
+  AlertTriangle,
+  Upload,
+  CalendarDays,
+  FileSearch,
+  FileText,
+  X,
+  ExternalLink,
+} from "lucide-react";
 import Button from "../../../components/ui/Button.jsx";
 import { useNotifications } from "../../../context/NotificationContext.jsx";
 import { isPdfReceipt, resolveReceiptUrl } from "../../../utils/receiptUrl.js";
@@ -21,20 +34,32 @@ const DEFAULT_CURRENCIES = [
   { code: "GBP", name: "British Pound", symbol: "GBP" },
 ];
 
-export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
+export default function ExpenseForm({
+  onClose,
+  onSubmitted,
+  initialData,
+  editingExpense = null,
+}) {
+  const source = editingExpense || initialData || {};
+  const isEditing = Boolean(editingExpense?.id);
+  const isRejectedEdit =
+    isEditing && String(editingExpense.status || "").toLowerCase() === "rejected";
+
   const [form, setForm] = useState({
-    title: initialData?.title || "",
-    category: initialData?.category || "Travel",
-    amount: initialData?.amount || "",
-    currency: initialData?.currency || "USD",
-    companyCurrency: "INR",
-    vendor: initialData?.vendor || "",
-    description: "",
-    date: initialData?.date || new Date().toISOString().split("T")[0],
-    receipt_url: initialData?.receipt_url || "",
-    gst: initialData?.gst || "",
-    invoice_number: initialData?.invoice_number || "",
-    payment_method: initialData?.payment_method || "",
+    title: source?.title || (source?.vendor ? `${source.vendor} receipt` : ""),
+    category: source?.category || "Travel",
+    amount: source?.amount !== undefined && source?.amount !== null ? String(source.amount) : "",
+    currency: source?.currency || "USD",
+    companyCurrency: source?.base_currency || "INR",
+    vendor: source?.vendor || "",
+    description: source?.description || "",
+    date: source?.submitted_at
+      ? new Date(source.submitted_at).toISOString().split("T")[0]
+      : source?.date || new Date().toISOString().split("T")[0],
+    receipt_url: source?.receipt_url || "",
+    gst: source?.gst !== undefined && source?.gst !== null ? String(source.gst) : "",
+    invoice_number: source?.invoice_number || "",
+    payment_method: source?.payment_method || "",
   });
   const [scanner, setScanner] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -42,11 +67,22 @@ export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
   const [error, setError] = useState("");
   const [currencies, setCurrencies] = useState(DEFAULT_CURRENCIES);
   const [fxRates, setFxRates] = useState({});
+  const [policy, setPolicy] = useState(null);
   const fileInputRef = useRef(null);
   const { push } = useNotifications();
 
   useEffect(() => {
     let active = true;
+    getCompanyPolicy()
+      .then((pol) => {
+        if (!active || !pol) return;
+        setPolicy(pol);
+        if (!editingExpense && pol.currency) {
+          setForm((prev) => ({ ...prev, companyCurrency: pol.currency }));
+        }
+      })
+      .catch(() => {});
+
     getCurrencies()
       .then((data) => {
         if (!active || !Array.isArray(data) || data.length === 0) return;
@@ -92,6 +128,25 @@ export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
 
   const selectedCurrencySymbol =
     currencies.find((c) => c.code === form.currency)?.symbol || "$";
+
+  const policyWarnings = useMemo(() => {
+    if (!policy) return [];
+    const warnings = [];
+    const conv = Number(converted || 0);
+    const cap = Number(policy.categoryCaps?.[form.category] || 0);
+    if (conv > 0 && cap > 0 && conv > cap) {
+      warnings.push(
+        `Exceeds ${form.category} policy cap (${policy.currency} ${cap.toLocaleString("en-US")}).`,
+      );
+    }
+    const receiptMin = Number(policy.receiptRequiredAbove || 0);
+    if (conv > 0 && receiptMin > 0 && conv > receiptMin && !form.receipt_url) {
+      warnings.push(
+        `Receipt is required for claims above ${policy.currency} ${receiptMin.toLocaleString("en-US")}.`,
+      );
+    }
+    return warnings;
+  }, [policy, converted, form.category, form.receipt_url]);
 
   function update(key, value) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -152,46 +207,70 @@ export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
     processFile(file);
   }
 
-  async function onSubmit(e) {
-    e.preventDefault();
+  async function submitWithMode(mode = "submit") {
     setError("");
-    if (!form.title.trim()) return setError("Title is required");
-    if (!form.amount || Number(form.amount) <= 0)
+    const isDraftSave = mode === "draft";
+    if (!isDraftSave && !form.title.trim()) {
+      return setError("Title is required");
+    }
+    if (!isDraftSave && (!form.amount || Number(form.amount) <= 0)) {
       return setError("Amount must be greater than zero");
+    }
 
     setLoading(true);
     try {
-      const created = await createExpense({
-        amount: Number(form.amount),
+      const payload = {
+        amount: form.amount ? Number(form.amount) : 0,
         currency: form.currency,
         category: form.category,
-        vendor: form.vendor || form.title,
+        vendor: form.vendor || form.title || "Draft expense",
         description: form.description,
         date: form.date || null,
         receipt_url: form.receipt_url || null,
         gst: form.gst ? Number(form.gst) : null,
         invoice_number: form.invoice_number || null,
         payment_method: form.payment_method || null,
-      });
+      };
+
+      let result;
+      if (isEditing) {
+        if (isDraftSave) {
+          result = await updateExpense(editingExpense.id, payload);
+        } else {
+          result = await resubmitExpense(editingExpense.id, payload);
+        }
+      } else {
+        result = await createExpense({
+          ...payload,
+          status: isDraftSave ? "draft" : "pending",
+        });
+      }
 
       if (typeof onSubmitted === "function") {
-        onSubmitted(created);
+        onSubmitted(result);
       }
       push({
         type: "expense_success",
-        title: "Expense submitted successfully",
+        title: isDraftSave
+          ? "Saved as draft"
+          : isEditing
+            ? "Expense resubmitted for approval"
+            : "Expense submitted successfully",
       });
-      setForm((prev) => ({
-        ...prev,
-        title: "",
-        amount: "",
-        vendor: "",
-        description: "",
-        receipt_url: "",
-        gst: "",
-        invoice_number: "",
-        payment_method: "",
-      }));
+
+      if (!isEditing) {
+        setForm((prev) => ({
+          ...prev,
+          title: "",
+          amount: "",
+          vendor: "",
+          description: "",
+          receipt_url: "",
+          gst: "",
+          invoice_number: "",
+          payment_method: "",
+        }));
+      }
 
       if (onClose) onClose();
     } catch (err) {
@@ -200,11 +279,16 @@ export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
         err?.response?.data?.message ||
         (typeof err?.response?.data === "string" ? err.response.data : "") ||
         err?.message ||
-        "Failed to submit expense. Please try again.";
+        "Failed to save expense. Please try again.";
       setError(msg);
     } finally {
       setLoading(false);
     }
+  }
+
+  function onSubmit(e) {
+    e.preventDefault();
+    submitWithMode("submit");
   }
 
   return (
@@ -282,6 +366,23 @@ export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {policyWarnings.length > 0 && (
+        <div
+          role="status"
+          className="bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl px-4 py-3 space-y-1"
+        >
+          <div className="flex items-center gap-1.5 font-semibold">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>Policy Warning</span>
+          </div>
+          {policyWarnings.map((w) => (
+            <p key={w} className="pl-5">
+              {w}
+            </p>
+          ))}
         </div>
       )}
 
@@ -464,11 +565,25 @@ export default function ExpenseForm({ onClose, onSubmitted, initialData }) {
         />
       </div>
 
-      {/* Submit */}
-      <div className="flex gap-3 pt-2">
+      {/* Submit / Draft Actions */}
+      <div className="flex flex-wrap gap-3 pt-2">
         <Button type="submit" loading={loading} className="flex-1">
-          Submit Expense
+          {isRejectedEdit
+            ? "Save & Resubmit"
+            : isEditing
+              ? "Submit Draft"
+              : "Submit Expense"}
         </Button>
+        {!isRejectedEdit && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={loading}
+            onClick={() => submitWithMode("draft")}
+          >
+            {isEditing ? "Update Draft" : "Save as Draft"}
+          </Button>
+        )}
         {onClose && (
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel

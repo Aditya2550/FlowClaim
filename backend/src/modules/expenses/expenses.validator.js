@@ -36,9 +36,46 @@ const receiptUrlSchema = z
 
 export const createExpenseSchema = z.object({
   body: z.object({
-    amount: z.number().positive(),
+    amount: z.number().nonnegative(),
     currency: z.string().min(3).max(3),
     category: z.enum(ALLOWED_CATEGORIES),
+    vendor: z.string().optional(),
+    description: z.string().optional(),
+    date: z.string().nullable().optional(),
+    receipt_url: receiptUrlSchema,
+    gst: z.number().nullable().optional(),
+    invoice_number: z.string().nullable().optional(),
+    payment_method: z.string().nullable().optional(),
+    status: z.enum(["pending", "draft"]).optional(),
+  }),
+});
+
+export const updateExpenseSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+  body: z.object({
+    amount: z.number().nonnegative().optional(),
+    currency: z.string().min(3).max(3).optional(),
+    category: z.enum(ALLOWED_CATEGORIES).optional(),
+    vendor: z.string().optional(),
+    description: z.string().optional(),
+    date: z.string().nullable().optional(),
+    receipt_url: receiptUrlSchema,
+    gst: z.number().nullable().optional(),
+    invoice_number: z.string().nullable().optional(),
+    payment_method: z.string().nullable().optional(),
+  }),
+});
+
+export const resubmitExpenseSchema = z.object({
+  params: z.object({
+    id: z.string().uuid(),
+  }),
+  body: z.object({
+    amount: z.number().positive().optional(),
+    currency: z.string().min(3).max(3).optional(),
+    category: z.enum(ALLOWED_CATEGORIES).optional(),
     vendor: z.string().optional(),
     description: z.string().optional(),
     date: z.string().nullable().optional(),
@@ -60,7 +97,7 @@ export const approveRejectSchema = z.object({
 
 export const listExpensesQuerySchema = z.object({
   query: z.object({
-    status: z.enum(["pending", "approved", "rejected"]).optional(),
+    status: z.enum(["pending", "approved", "rejected", "draft"]).optional(),
   }),
 });
 
