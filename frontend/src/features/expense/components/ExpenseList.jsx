@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getExpenses } from "../../../api/expenseService.js";
 import ApprovalStepper from "../../approval/components/ApprovalStepper.jsx";
+import Modal from "../../../components/ui/Modal.jsx";
 import ReceiptPreviewModal from "../../../components/ui/ReceiptPreviewModal.jsx";
+import ExpenseForm from "./ExpenseForm.jsx";
 import { exportExpensesToCsv } from "../../../utils/csvExport.js";
-import { Filter, Download, Eye, Search } from "lucide-react";
+import { Filter, Download, Eye, Pencil, Search } from "lucide-react";
 
 const CATEGORY_TAGS = {
   Office: { bg: "bg-emerald-50 text-emerald-700" },
@@ -35,11 +37,13 @@ export default function ExpenseList({ refreshKey = 0 }) {
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [receiptPreview, setReceiptPreview] = useState(null);
+  const [editingExpense, setEditingExpense] = useState(null);
+  const [localRefresh, setLocalRefresh] = useState(0);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const fetchExpenses = useCallback(() => {
     let active = true;
     setLoading(true);
     setError("");
@@ -66,7 +70,11 @@ export default function ExpenseList({ refreshKey = 0 }) {
     return () => {
       active = false;
     };
-  }, [refreshKey]);
+  }, []);
+
+  useEffect(() => {
+    return fetchExpenses();
+  }, [fetchExpenses, refreshKey, localRefresh]);
 
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
@@ -175,6 +183,7 @@ export default function ExpenseList({ refreshKey = 0 }) {
             className="bg-surface-100 rounded-lg px-3 py-2 text-xs text-forest-900 outline-none"
           >
             <option value="all">All statuses</option>
+            <option value="draft">Draft</option>
             <option value="pending">Pending</option>
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
@@ -303,13 +312,32 @@ export default function ExpenseList({ refreshKey = 0 }) {
                       </div>
                     </div>
 
-                    {/* Amount */}
-                    <p className="font-manrope font-semibold text-sm text-forest-900 text-right tabular-nums">
-                      {currency}{" "}
-                      {amount.toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </p>
+                    {/* Amount & Edit/Resubmit */}
+                    <div className="flex items-center justify-end gap-2">
+                      {["draft", "rejected"].includes(
+                        String(expense.status || "").toLowerCase(),
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingExpense(expense)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-forest-50 text-forest-700 hover:bg-forest-100 transition-colors"
+                          title={
+                            expense.status === "rejected"
+                              ? "Edit & resubmit"
+                              : "Edit draft"
+                          }
+                        >
+                          <Pencil className="w-3 h-3" />
+                          {expense.status === "rejected" ? "Resubmit" : "Edit"}
+                        </button>
+                      )}
+                      <p className="font-manrope font-semibold text-sm text-forest-900 text-right tabular-nums">
+                        {currency}{" "}
+                        {amount.toLocaleString("en-US", {
+                          minimumFractionDigits: 2,
+                        })}
+                      </p>
+                    </div>
                   </div>
                 );
               })}
@@ -335,6 +363,23 @@ export default function ExpenseList({ refreshKey = 0 }) {
         title={receiptPreview?.title}
         onClose={() => setReceiptPreview(null)}
       />
+
+      <Modal
+        open={Boolean(editingExpense)}
+        onClose={() => setEditingExpense(null)}
+        title={
+          editingExpense?.status === "rejected"
+            ? "Edit & Resubmit Expense"
+            : "Edit Draft Expense"
+        }
+        size="lg"
+      >
+        <ExpenseForm
+          editingExpense={editingExpense}
+          onClose={() => setEditingExpense(null)}
+          onSubmitted={() => setLocalRefresh((n) => n + 1)}
+        />
+      </Modal>
     </div>
   );
 }
